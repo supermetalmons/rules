@@ -96,6 +96,22 @@ equal-valued custom weights never allocate or run it. Transposition scores use
 doubled fixed-point Int32 units so the residual's half-point values retain exact
 bounds.
 
+The evaluator estimates two Spirit scoring opportunities. A Spirit can push
+opposing regular mana directly into a pool for two points. It can also push
+its own mana from two squares out and leave the last step for the regular mana
+move. The evaluator checks on-board push origins and walks through empty
+squares. A sequence shares one movement budget and spends an action or
+potion per push. It can include at most one assist. The evaluator accounts
+for vacated squares, the assisted mana's landing square, and whether the
+final mon step would end the turn before the push. This estimate excludes
+detours to collect items and actions by other mons.
+
+A Drainer carrying two points keeps the two-point trip value while its side
+is active or an awake Angel guards it. An unguarded carrier facing the
+opponent's turn gets the ordinary trip value. In Fast mode, the estimate of
+the opponent's next score combines one delivery with a separate mana step.
+The evaluator skips this check when even three points would fall short.
+
 Static evaluation keys exclude the previous commuting mon move, allowing
 interior nodes and leaves to share evaluations of the same position.
 Transposition keys retain that context because it changes the moves searched.
@@ -112,11 +128,14 @@ as high as that estimate. The tag separates these entries from verified bounds
 and preserves selectivity on every hit.
 
 The active deterministic contract is
-[automove decisions v19](../test-data/automove-decisions/v19/README.md): 13
-states across all three preferences, or 39 decisions, with
+[automove decisions v20](../test-data/automove-decisions/v20/README.md). It covers
+13 states across all three preferences, or 39 decisions, with
 `performance.now()` fixed at zero. The READMEs and manifests beside every
 protected automove corpus contain the historical provenance; do not duplicate
 or rewrite that history here.
+
+See the [paired comparison](automove-strength.md) for v20 results and instructions
+for running the same matches against an earlier build.
 
 Historical promotion results and provenance corrections are in the
 [automove promotion archive](archive/automove-promotions.md). The

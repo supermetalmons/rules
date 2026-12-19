@@ -17,8 +17,6 @@ const SELECTIVE_SCOUT_FEN =
   "4 4 w 0 0 0 1 1 11 n11/n03xxmn07/n05a0xn01xxmn03/n02xxmn01d0Mn03xxmn02/n01E0xn02s0xxxmn05/n10e0x/n02y0xn08/n04xxMn01S0xn01xxMn02/n03xxMxxUA0xY0xxxMn03/n11/n05D0xn05";
 const HALF_POINT_SCOUT_FEN =
   "0 3 w 0 0 0 0 0 7 n07e0xn02d0x/n04s0xn06/n11/n01y0xn02xxmn01xxma0xn03/n05xxmn05/xxQn03E0xn01Y0xn01xxmn01xxQ/n05xxMn01xxMS0xn02/n04xxMn01xxMn04/n01xxMn03D0xn05/n11/n04A0xn06";
-const WIDENING_FEN =
-  "2 0 b 0 0 0 0 0 6 n03y0xn01d1xn01e0xn03/n04s0xn06/n01xxmn04a0xn04/n04xxmn01xxmxxMn03/n05xxmn01xxmn03/xxQn09Y0x/n03xxMn03xxMn03/n04xxMn06/n11/n05S0xn05/D0xn02E0xA0xn04xxMn01";
 const CHALLENGER_FEN =
   "0 0 w 0 0 0 1 0 7 n01xxmn01y0xn01d1xn01e0xn03/n11/n07Y0xn03/n03xxUn02xxmn04/n03xxma0xxxmn01xxmn03/n11/n03xxMs0xxxMn05/n06xxMn01xxMn02/n03xxMD0xA0xn05/n06S0xn04/n03E0xn07";
 const TIMED_CERTIFICATE_FEN =
@@ -54,7 +52,7 @@ function search(fen: string, mode: AutomovePreference, maxNodes: number) {
 
 describe("packed search result certificates", () => {
   it("does not certify a cross-turn scout that omits a legal early mana defense", () => {
-    const outcome = search(OMITTED_MANA_DEFENSE_FEN, "fast", 12_123);
+    const outcome = search(OMITTED_MANA_DEFENSE_FEN, "fast", 16_864);
     expect(outcome.score).toBeLessThan(WIN_VALUE - MAX_PLY);
     expect(outcome.depth).toBe(7);
 
@@ -102,31 +100,35 @@ describe("packed search result certificates", () => {
   );
 
   it("rejects a terminal scout that skipped replies through selective pruning", () => {
-    const outcome = search(SELECTIVE_SCOUT_FEN, "fast", 680);
-    expect(inputArrayFen(moveToInputs(outcome.move))).toBe("l7,6;l8,4;l9,4");
+    const outcome = search(SELECTIVE_SCOUT_FEN, "fast", 807);
+    expect(inputArrayFen(moveToInputs(outcome.move))).toBe("l10,5;l9,4");
     expect(outcome.score).toBeLessThan(WIN_VALUE - MAX_PLY);
     expect(outcome.depth).toBe(2);
   });
 
   it("keeps the incumbent when a nonterminal half-point scout cannot finish re-search", () => {
-    const outcome = search(HALF_POINT_SCOUT_FEN, "pro", 1_344);
+    const outcome = search(HALF_POINT_SCOUT_FEN, "pro", 1_595);
     expect(inputArrayFen(moveToInputs(outcome.move))).toBe("l8,5;l7,6");
     expect(outcome.score).toBe(-19_809.5);
     expect(outcome.depth).toBe(2);
+    const verified = search(HALF_POINT_SCOUT_FEN, "pro", 1_596);
+    expect(inputArrayFen(moveToInputs(verified.move))).toBe("l6,8;l5,6;l4,7");
+    expect(verified.depth).toBe(outcome.depth);
   });
 
   it("keeps the completed incumbent when aspiration widening is interrupted", () => {
-    const outcome = search(WIDENING_FEN, "fast", 410);
-    expect(inputArrayFen(moveToInputs(outcome.move))).toBe("l1,4;l3,4;l2,3");
-    expect(outcome.depth).toBe(1);
+    const outcome = search(TIMED_CERTIFICATE_FEN, "fast", 14_778);
+    expect(inputArrayFen(moveToInputs(outcome.move))).toBe("l7,6;l6,6");
+    expect(outcome.depth).toBe(3);
   });
 
   it.each(["fast", "normal"] as const)(
     "keeps the last completed %s iteration when a deeper challenger finishes",
     (mode) => {
-      const before = search(CHALLENGER_FEN, mode, 32_629);
-      const after = search(CHALLENGER_FEN, mode, 32_630);
-      expect(before.move).toBe(16_728_800);
+      const boundary = mode === "fast" ? 34_193 : 30_339;
+      const before = search(CHALLENGER_FEN, mode, boundary - 1);
+      const after = search(CHALLENGER_FEN, mode, boundary);
+      expect(before.move).toBe(12_670_796);
       expect(after.move).toBe(before.move);
       expect(after.score).toBe(before.score);
       expect(after.depth).toBe(before.depth);
@@ -146,11 +148,11 @@ describe("packed search result certificates", () => {
       let checks = 0;
       const outcome = searcher.search(
         { ...profile.limits, maxNodes: 100_000 },
-        () => ++checks === 16,
+        () => ++checks === 17,
         profile.weights,
       );
-      expect(checks).toBe(16);
-      expect(outcome.move).toBe(16_728_800);
+      expect(checks).toBe(17);
+      expect(outcome.move).toBe(12_670_796);
       expect(outcome.supported).toBe(true);
       expect(outcome.depth).toBe(4);
     },

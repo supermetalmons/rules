@@ -636,7 +636,25 @@ export function manaMoveAllowed(position: FastPosition, destination: number): bo
   );
 }
 
-function hasMovableFreeRegularMana(position: FastPosition): boolean {
+export function emptyAfterSpiritMoves(
+  position: FastPosition,
+  index: number,
+  spirit: number,
+  pushed: number,
+): boolean {
+  if (index === spirit || position.cells[index] === 0) return true;
+  for (let bits = pushed; bits; bits &= bits - 1) {
+    if (position.manaIndices[31 - Math.clz32(bits & -bits)] === index) return true;
+  }
+  return false;
+}
+
+export function hasMovableFreeRegularMana(
+  position: FastPosition,
+  vacated = -1,
+  occupied = -1,
+  pushed = 0,
+): boolean {
   const mana = position.active + 1;
   for (let slot = 0; slot < position.manaCount; slot += 1) {
     const index = i32(position.manaIndices, slot);
@@ -646,7 +664,15 @@ function hasMovableFreeRegularMana(position: FastPosition): boolean {
     const count = i32(NEIGHBORS.counts, index);
     for (let offset = 0; offset < count; offset += 1) {
       const destination = i32(NEIGHBORS.list, start + offset);
+      if (destination === occupied) continue;
       if (manaMoveAllowed(position, destination)) return true;
+      if (
+        vacated !== -1 &&
+        emptyAfterSpiritMoves(position, destination, vacated, pushed) &&
+        squareIsRegularForMovement(u8(position.squares, destination))
+      ) {
+        return true;
+      }
     }
   }
   return false;

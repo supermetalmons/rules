@@ -45,6 +45,27 @@ function expectLegalSourcePure(
 }
 
 describe("packed automove suggestion", () => {
+  it("keeps loose mana out of a winning Spirit push on the reply", () => {
+    const game = MonsGame.fromFen(
+      "3 4 w 1 0 5 0 0 13 n03y0xn03e2xn02d0x/n11/n07a0xn03/n04xxms0xxxmn04/n03xxmn07/xxQn09Y0x/n04D0xn06/n04xxMn06/n06E0xn04/n03A0xn04xxMn02/n06S1xn04",
+      false,
+    );
+    if (game === undefined) throw new Error("Spirit fixture must parse");
+    const approach = ["l3,5;l4,5", "l4,5;l5,6", "l5,6;l6,5", "l6,5;l7,6", "l7,6;l8,7"];
+    for (const target of ["l9,9", "l10,9"]) {
+      const reply = game.fork();
+      for (const move of [`l9,8;${target}`, ...approach, `l8,7;${target};l10,10`]) {
+        const inputs = parseInputArrayFen(move);
+        if (inputs === undefined) throw new Error("Spirit reply must parse");
+        expect(reply.processInput(inputs, false, false).kind).toBe("events");
+      }
+      expect(reply.winnerColor()).toBe("black");
+    }
+    for (const mode of ["fast", "normal", "pro"] as const) {
+      expect(expectLegalSourcePure(game, mode)).toBe("l7,4;l6,4");
+    }
+  }, 60_000);
+
   it("keeps each preference legal and source-pure", () => {
     for (const preference of ["fast", "normal", "pro"] as const) {
       expectLegalSourcePure(new MonsGame(true, GameVariant.Classic), preference);

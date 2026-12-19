@@ -7,9 +7,11 @@ import {
   CONS_BOMB,
   CONS_BOTH,
   CONS_POTION,
+  KIND_ANGEL,
   KIND_DEMON,
   KIND_DRAINER,
   KIND_MYSTIC,
+  KIND_SPIRIT,
   MANA_BLACK,
   MANA_SUPER,
   MANA_WHITE,
@@ -88,6 +90,8 @@ const ZERO_WEIGHTS = {
   monCloseToCenter: 0,
   spiritCloseToEnemy: 0,
   spiritOnOwnBase: 0,
+  spiritManaSteal: 0,
+  spiritManaAssist: 0,
   angelCloseToDrainer: 0,
   angelGuardingDrainer: 0,
   attackerCloseToEnemyDrainer: 0,
@@ -799,6 +803,235 @@ describe("fast position evaluation", () => {
     );
   });
 
+  it("recognizes a Spirit steal only with enough steps and an available action", () => {
+    const steal = weights({ spiritManaSteal: 500 });
+    const pieces: CellPlacement[] = [
+      [1, 1, makeManaCell(MANA_BLACK)],
+      [6, 3, mon(KIND_SPIRIT, 0)],
+    ];
+    expect(evaluate(makePosition(pieces, { monsMoves: 2 }), steal)).toBe(0);
+    expect(evaluate(makePosition(pieces, { monsMoves: 1 }), steal)).toBe(500);
+    const position = makePosition([...pieces, [8, 8, makeManaCell(MANA_WHITE)]]);
+    resetFastPosition(position, { monsMoves: 3 });
+    expect(evaluate(position, steal)).toBe(0);
+    resetFastPosition(position, { monsMoves: 2 });
+    expect(evaluate(position, steal)).toBe(500);
+    resetFastPosition(position, { actionsUsed: 1 });
+    expect(evaluate(position, steal)).toBe(0);
+    resetFastPosition(position, { potions: [1, 0] });
+    expect(evaluate(position, steal)).toBe(500);
+    resetFastPosition(position, { firstTurn: true });
+    expect(evaluate(position, steal)).toBe(0);
+    resetFastPosition(position, { firstTurn: false, active: 1 });
+    expect(evaluate(position, steal)).toBe(0);
+  });
+
+  it("shares actions between steals and a single assisted mana step", () => {
+    const bonus = weights({ spiritManaSteal: 500, spiritManaAssist: 250 });
+    const pieces: CellPlacement[] = [
+      [2, 2, mon(KIND_SPIRIT, 0)],
+      [0, 2, makeManaCell(MANA_WHITE)],
+      [2, 0, makeManaCell(MANA_WHITE)],
+    ];
+    expect(evaluate(makePosition(pieces), bonus)).toBe(250);
+    expect(evaluate(makePosition(pieces, { active: 1 }), bonus)).toBe(250);
+    expect(evaluate(makePosition(pieces, { manaMoves: 1 }), bonus)).toBe(0);
+    const position = makePosition([
+      ...pieces,
+      [0, 1, makeManaCell(MANA_BLACK)],
+      [1, 0, makeManaCell(MANA_BLACK)],
+    ]);
+    expect(evaluate(position, bonus)).toBe(500);
+    resetFastPosition(position, { potions: [1, 0] });
+    expect(evaluate(position, bonus)).toBe(1_000);
+    resetFastPosition(position, { potions: [2, 0] });
+    expect(evaluate(position, bonus)).toBe(1_250);
+  });
+
+  it("shares the Spirit's walk across both pushes in either order", () => {
+    const bonus = weights({ spiritManaSteal: 500, spiritManaAssist: 250 });
+    const position = makePosition([
+      [6, 6, mon(KIND_SPIRIT, 0)],
+      [1, 1, makeManaCell(MANA_BLACK)],
+      [9, 8, makeManaCell(MANA_WHITE)],
+    ]);
+    resetFastPosition(position, { monsMoves: 1, potions: [1, 0] });
+    expect(evaluate(position, bonus)).toBe(500);
+    resetFastPosition(position, { monsMoves: 0 });
+    expect(evaluate(position, bonus)).toBe(750);
+  });
+
+  it("does not spend the same steps on two distant steals", () => {
+    const position = makePosition([
+      [5, 4, mon(KIND_SPIRIT, 0)],
+      [1, 1, makeManaCell(MANA_BLACK)],
+      [9, 9, makeManaCell(MANA_BLACK)],
+      [8, 3, makeManaCell(MANA_WHITE)],
+    ]);
+    resetFastPosition(position, { potions: [1, 0] });
+    expect(evaluate(position, weights({ spiritManaSteal: 500 }))).toBe(500);
+  });
+
+  it("needs two steps to reach the push ring from the board edge", () => {
+    const assist = weights({ spiritManaAssist: 250 });
+    const position = makePosition(
+      [
+        [2, 0, mon(KIND_SPIRIT, 1)],
+        [2, 1, makeManaCell(MANA_BLACK)],
+      ],
+      { active: 1, monsMoves: 4 },
+    );
+    expect(evaluate(position, assist)).toBe(0);
+    resetFastPosition(position, { monsMoves: 3 });
+    expect(evaluate(position, assist)).toBe(-250);
+  });
+
+  it("charges for a detour around a blocked diagonal", () => {
+    const steal = weights({ spiritManaSteal: 500 });
+    const position = makePosition([
+      [5, 6, mon(KIND_SPIRIT, 0)],
+      [4, 7, makeManaCell(MANA_WHITE)],
+      [1, 10, makeManaCell(MANA_BLACK)],
+    ]);
+    resetFastPosition(position, { monsMoves: 3 });
+    expect(evaluate(position, steal)).toBe(0);
+    resetFastPosition(position, { monsMoves: 2 });
+    expect(evaluate(position, steal)).toBe(500);
+  });
+
+  it("can assist through a landing square freed by the first push", () => {
+    const position = makePosition([
+      [3, 1, mon(KIND_SPIRIT, 0)],
+      [1, 1, makeManaCell(MANA_BLACK)],
+      [2, 2, makeManaCell(MANA_WHITE)],
+    ]);
+    resetFastPosition(position, { monsMoves: 4, potions: [1, 0] });
+    expect(
+      evaluate(position, weights({ spiritManaSteal: 500, spiritManaAssist: 250 })),
+    ).toBe(750);
+    expectFastPositionInvariants(position);
+  });
+
+  it("checks mana mobility after the Spirit's last step", () => {
+    const steal = weights({ spiritManaSteal: 500 });
+    const boxed: CellPlacement[] = [
+      [0, 1, mon(KIND_ANGEL, 0)],
+      [0, 2, makeManaCell(MANA_WHITE)],
+      [1, 1, makeManaCell(MANA_BLACK)],
+    ];
+    const opensExit = makePosition(
+      [...boxed, [1, 2, mon(KIND_SPIRIT, 0)], [1, 3, mon(KIND_DEMON, 0)]],
+      { monsMoves: 4 },
+    );
+    const closesExit = makePosition(
+      [
+        ...boxed,
+        [1, 2, mon(KIND_DEMON, 0)],
+        [1, 4, mon(KIND_SPIRIT, 0)],
+        [2, 3, mon(KIND_MYSTIC, 0)],
+      ],
+      { monsMoves: 4 },
+    );
+    expect(evaluate(opensExit, steal)).toBe(500);
+    expect(evaluate(closesExit, steal)).toBe(0);
+  });
+
+  it("requires an empty landing square and a usable pool for a Spirit assist", () => {
+    const score = (via: number, pool: number) =>
+      evaluate(
+        makePosition(
+          [
+            [4, 2, mon(KIND_SPIRIT, 0)],
+            [2, 2, makeManaCell(MANA_WHITE)],
+            [1, 1, via],
+            [0, 0, pool],
+          ],
+          { monsMoves: 5 },
+        ),
+        weights({ spiritManaAssist: 250 }),
+      );
+    expect(score(0, 0)).toBe(250);
+    expect(score(mon(KIND_DRAINER, 0), 0)).toBe(0);
+    expect(score(0, mon(KIND_DEMON, 0))).toBe(0);
+    expect(score(0, mon(KIND_DRAINER, 0))).toBe(250);
+  });
+
+  it("distinguishes a legal Spirit scoring destination from a regular mana step", () => {
+    const steal = weights({ spiritManaSteal: 500 });
+    const score = (pool: number) =>
+      evaluate(
+        makePosition(
+          [
+            [10, 10, pool],
+            [9, 9, makeManaCell(MANA_WHITE)],
+            [7, 8, mon(KIND_SPIRIT, 1)],
+          ],
+          { active: 1, monsMoves: 5 },
+        ),
+        steal,
+      );
+    expect(score(0)).toBe(-500);
+    expect(score(mon(KIND_DRAINER, 0))).toBe(-500);
+    expect(score(mon(KIND_DRAINER, 0, 1))).toBe(0);
+    expect(score(mon(KIND_ANGEL, 1))).toBe(0);
+  });
+
+  it("values a push followed by the owner's mana step when the Spirit can act", () => {
+    const assist = weights({ spiritManaAssist: 250 });
+    const score = (spirit: number, active = 0) =>
+      evaluate(
+        makePosition(
+          [
+            [2, 1, makeManaCell(MANA_BLACK)],
+            [3, 3, spirit],
+          ],
+          { active, monsMoves: 5 },
+        ),
+        assist,
+      );
+    expect(score(mon(KIND_SPIRIT, 1))).toBe(-250);
+    expect(score(mon(KIND_SPIRIT, 1, 1))).toBe(-250);
+    expect(score(mon(KIND_SPIRIT, 1, 2))).toBe(0);
+    expect(score(mon(KIND_SPIRIT, 1, 1), 1)).toBe(0);
+    expect(score(mon(KIND_SPIRIT, 1, 0, CONS_BOMB))).toBe(0);
+    expect(score(mon(KIND_SPIRIT, 0))).toBe(0);
+  });
+
+  it("requires the exact Spirit ring off base when no mon steps remain", () => {
+    const assist = weights({ spiritManaAssist: 250 });
+    const score = (row: number, column: number) =>
+      evaluate(
+        makePosition(
+          [
+            [0, 2, makeManaCell(MANA_BLACK)],
+            [row, column, mon(KIND_SPIRIT, 1)],
+          ],
+          { active: 1, monsMoves: 5 },
+        ),
+        assist,
+      );
+    expect(score(0, 4)).toBe(0);
+    expect(score(1, 2)).toBe(0);
+    expect(score(2, 2)).toBe(-250);
+    expect(score(3, 2)).toBe(0);
+  });
+
+  it("keeps the two-point trip premium on an active or guarded carrier", () => {
+    const trip = weights({ drainerTripTurn1: 100, tripTwoPointScale: 200 });
+    const score = (mana: number, active: number, angel?: number) => {
+      const cells: CellPlacement[] = [[1, 1, makeMonCell(KIND_DRAINER, 0, 0, mana, 0)]];
+      if (angel !== undefined) cells.push([2, 2, angel]);
+      return evaluate(makePosition(cells, { active }), trip);
+    };
+    expect(score(MANA_WHITE, 0)).toBe(100);
+    for (const mana of [MANA_BLACK, MANA_SUPER]) {
+      expect(score(mana, 0)).toBe(200);
+      expect(score(mana, 1)).toBe(100);
+      expect(score(mana, 1, mon(KIND_ANGEL, 0))).toBe(200);
+      expect(score(mana, 1, mon(KIND_ANGEL, 0, 1))).toBe(100);
+    }
+  });
+
   it("keeps equal-point pickup windows independent of board order", () => {
     const tables = createEvalTables(weights({}));
     const first = makePosition(
@@ -820,6 +1053,27 @@ describe("fast position evaluation", () => {
 
     expect(evaluateWithTables(first, tables, 2_500)).toBe(-2_500);
     expect(evaluateWithTables(rotated, tables, 2_500)).toBe(-2_500);
+  });
+
+  it("recognizes a three-point reply combining a waking Drainer and a free mana step", () => {
+    const tables = createEvalTables(weights({}));
+    const score = (blackScore: number, cooldown: number, spare: number) =>
+      evaluateWithTables(
+        makePosition(
+          [
+            [3, 3, mon(KIND_DRAINER, 1, cooldown)],
+            [2, 1, makeManaCell(MANA_WHITE)],
+            [0, spare, makeManaCell(MANA_BLACK)],
+          ],
+          { blackScore },
+        ),
+        tables,
+        2_500,
+      );
+    expect(score(2, 1, 9)).toBe(-2_500);
+    expect(score(1, 1, 9)).toBe(0);
+    expect(score(2, 2, 9)).toBe(0);
+    expect(score(2, 1, 8)).toBe(0);
   });
 
   it("separates the carried supermana from an enemy regular mana of equal point value", () => {

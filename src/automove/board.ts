@@ -338,18 +338,23 @@ export const CENTER_ROW_DISTANCE = (() => {
   return table;
 })();
 
-export const POOL_DISTANCE = (() => {
+export const NEAREST_POOL = (() => {
   const table = new Uint8Array(BOARD_CELLS);
   for (let index = 0; index < BOARD_CELLS; index += 1) {
     let best = 99;
     for (let poolIndex = 0; poolIndex < POOL_INDICES.length; poolIndex += 1) {
-      const distance = chebyshev(index, i32(POOL_INDICES, poolIndex));
-      if (distance < best) best = distance;
+      const pool = i32(POOL_INDICES, poolIndex);
+      const distance = chebyshev(index, pool);
+      if (distance < best) {
+        best = distance;
+        table[index] = pool;
+      }
     }
-    table[index] = best;
   }
   return table;
 })();
+
+export const POOL_DISTANCE = NEAREST_POOL.map((pool, index) => chebyshev(index, pool));
 
 function xorshift(seed: number): () => number {
   let state = seed >>> 0;

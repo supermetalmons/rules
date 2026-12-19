@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "corpusVersion": "automove-decisions-v20",
+  "description": "Fixed-clock decisions with Spirit scoring opportunities and two-point Drainer deliveries.",
+  "fixedClockNowMs": 0,
+  "corpusFile": "decisions.jsonl",
+  "corpusSha256": "2a8ce5fba4cc34b1ed7c914d340f9bf9eb477e10e64962bbb3e862c5fb988a02",
+  "corpusBytes": 21921,
+  "orderedIdsSha256": "3c3e6062268009985d9c947fb05cea4586af8b81909a68025dd364ef15564ad6",
+  "stateCount": 13,
+  "decisionCount": 39,
+  "preferenceOrder": [
+    "fast",
+    "normal",
+    "pro"
+  ],
+  "variantOrder": [
+    "Classic",
+    "SwappedManaRows",
+    "OffsetArcManaRows",
+    "CenterSpokeManaRows",
+    "AlternatingManaRows",
+    "InnerWedgeManaRows",
+    "OuterWedgeManaRows",
+    "BentCenterManaRows",
+    "OuterEdgeManaRows",
+    "SplitFlankManaRows",
+    "ForwardBridgeManaRows",
+    "CornerChainManaRows"
+  ],
+  "selection": {
+    "initialVariantStates": 12,
+    "retainedRegressionStates": 1
+  },
+  "candidate": {
+    "sourceTreeSha256": "86022b62fd9a08ae53ddc5989129a6e7059211dc1825893827681040a5f2f492",
+    "publicBundleSha256": "1707013ded1ad96e01bef2b1c35d64f8ae1cef071645170de6fe96e3db76d92f",
+    "baselineBundleSha256": "f843083814ca850e282325c68eed9a87d0082d6ce9e9a7882cba9769cc42fa36",
+    "matchRunnerSha256": "4bceb5ee531e1896ddcef7d9bfd31cbaf9fe568959ade13966a8625584cf5727"
+  },
+  "sourceTreeHashMethod": "SHA-256 of sorted source-file SHA256, two spaces, path relative to src, newline.",
+  "changesFromV19": {
+    "fastObservations": 0,
+    "normalObservations": 1,
+    "proObservations": 1
+  }
+}

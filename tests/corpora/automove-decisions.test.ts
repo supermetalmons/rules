@@ -47,7 +47,7 @@ type CorpusManifest = {
     readonly initialVariantStates: number;
     readonly retainedRegressionStates: number;
   };
-  readonly changesFromV18: {
+  readonly changesFromV19: {
     readonly fastObservations: number;
     readonly normalObservations: number;
     readonly proObservations: number;
@@ -55,15 +55,15 @@ type CorpusManifest = {
   readonly candidate: {
     readonly sourceTreeSha256: string;
     readonly publicBundleSha256: string;
-    readonly finalCandidateVerdictSha256: string;
-    readonly independentResultAuditSha256: string;
+    readonly baselineBundleSha256: string;
+    readonly matchRunnerSha256: string;
   };
 };
 
 const EXPECTED_CHANGED_IDS = Object.freeze({
   fast: [],
-  normal: ["initial-InnerWedgeManaRows", "initial-BentCenterManaRows"],
-  pro: [],
+  normal: ["initial-BentCenterManaRows"],
+  pro: ["retained-release"],
 } satisfies Readonly<Record<Preference, readonly string[]>>);
 
 function archivedSuggestionKind(suggestion: ReturnType<Game["suggestMove"]>): number {
@@ -75,10 +75,10 @@ function archivedPlayResultKind(result: ReturnType<Game["playFen"]>): number {
 }
 
 const corpusDirectory = fileURLToPath(
-  new URL("../../test-data/automove-decisions/v19/", import.meta.url),
+  new URL("../../test-data/automove-decisions/v20/", import.meta.url),
 );
 const previousCorpusDirectory = fileURLToPath(
-  new URL("../../test-data/automove-decisions/v18/", import.meta.url),
+  new URL("../../test-data/automove-decisions/v19/", import.meta.url),
 );
 const manifest = JSON.parse(
   readFileSync(join(corpusDirectory, "manifest.json"), "utf8"),
@@ -110,7 +110,40 @@ describe("automove decision corpus", () => {
     vi.restoreAllMocks();
   });
 
-  it("validates the v19 manifest and corpus identity", () => {
+  it.each([
+    { gameNumber: 248, plies: 128, white: 4, black: 1, target: 5 },
+    { gameNumber: 265, plies: 69, white: 2, black: 2, target: 4 },
+  ])(
+    "Fast reaches $target points this turn in game $gameNumber",
+    ({ gameNumber, plies, white, black, target }) => {
+      const games = new URL(
+        "../../test-data/complete-games/v1/complete-games.jsonl",
+        import.meta.url,
+      );
+      const line = readFileSync(games, "utf8").split("\n")[gameNumber - 1];
+      if (!line) throw new Error(`missing game ${gameNumber}`);
+      const { gameVariant, turns } = JSON.parse(line) as {
+        gameVariant: GameVariant;
+        turns: string[][];
+      };
+      const game = new Game({ variant: gameVariant });
+      for (const input of turns.flat().slice(0, plies)) {
+        expect(game.playFen(input).kind).toBe("complete");
+      }
+      expect(game.scores).toEqual({ white, black });
+      expect(game.activeColor).toBe("white");
+      const turn = game.turnNumber;
+      while (game.turnNumber === turn && !game.winner) {
+        expect(game.playFen(game.suggestMove("fast")?.inputFen ?? "").kind).toBe(
+          "complete",
+        );
+      }
+      expect(game.scores.white).toBeGreaterThanOrEqual(target);
+      if (target === 5) expect(game.winner).toBe("white");
+    },
+  );
+
+  it("validates the v20 manifest and corpus identity", () => {
     const ids = states.map((state) => state.id);
     const initialStates = states.filter(
       (state) => state.source.kind === "initial-variant",
@@ -121,7 +154,7 @@ describe("automove decision corpus", () => {
 
     expect(manifest).toMatchObject({
       schemaVersion: 1,
-      corpusVersion: "automove-decisions-v19",
+      corpusVersion: "automove-decisions-v20",
       description: expect.any(String),
       fixedClockNowMs: 0,
       corpusFile: "decisions.jsonl",
@@ -131,20 +164,20 @@ describe("automove decision corpus", () => {
         initialVariantStates: 12,
         retainedRegressionStates: 1,
       },
-      changesFromV18: {
+      changesFromV19: {
         fastObservations: 0,
-        normalObservations: 2,
-        proObservations: 0,
+        normalObservations: 1,
+        proObservations: 1,
       },
       candidate: {
         sourceTreeSha256:
-          "618a9f4fdb8edad0314eb3839bfc004eaafcb2c0f0d951728e8d994f627f5095",
+          "86022b62fd9a08ae53ddc5989129a6e7059211dc1825893827681040a5f2f492",
         publicBundleSha256:
-          "c0b48f0d6852325b0b25692a4fbedf1202f37b1f6df82a14d8952e578ac50314",
-        finalCandidateVerdictSha256:
-          "fc8e524ea875182cb9cabd60a4da64d40e9df029e5a5f1abf1d9807452e1bf8f",
-        independentResultAuditSha256:
-          "8143f11c6155bae8bfb5b7c935e3e5bb4b5d3175116a38294dab8e2d2a56785b",
+          "1707013ded1ad96e01bef2b1c35d64f8ae1cef071645170de6fe96e3db76d92f",
+        baselineBundleSha256:
+          "f843083814ca850e282325c68eed9a87d0082d6ce9e9a7882cba9769cc42fa36",
+        matchRunnerSha256:
+          "4bceb5ee531e1896ddcef7d9bfd31cbaf9fe568959ade13966a8625584cf5727",
       },
     });
     expect(corpusBytes.byteLength).toBe(manifest.corpusBytes);
@@ -171,7 +204,7 @@ describe("automove decision corpus", () => {
     ).toBe(true);
   });
 
-  it("pins the exact v18-to-v19 observation delta", () => {
+  it("pins the exact v19-to-v20 observation delta", () => {
     expect(
       states.map(({ id, variant, source, fen }) => ({
         id,
@@ -209,9 +242,9 @@ describe("automove decision corpus", () => {
 
     expect(changedIds).toEqual(EXPECTED_CHANGED_IDS);
     expect(Object.values(changedIds).map((ids) => ids.length)).toEqual([
-      manifest.changesFromV18.fastObservations,
-      manifest.changesFromV18.normalObservations,
-      manifest.changesFromV18.proObservations,
+      manifest.changesFromV19.fastObservations,
+      manifest.changesFromV19.normalObservations,
+      manifest.changesFromV19.proObservations,
     ]);
   });
 

@@ -7,74 +7,8 @@ const MAX_ABSOLUTE_EVAL_WEIGHT = 1_000_000;
 const INT32_MIN = -0x8000_0000;
 const INT32_MAX = 0x7fff_ffff;
 
-const EVAL_WEIGHT_KEYS = [
-  "scoreUnit",
-  "potion",
-  "bomb",
-  "activeMon",
-  "faintMon",
-  "faintDrainer",
-  "faintCooldownStep",
-  "drainerCloseToMana",
-  "drainerCloseToOwnPool",
-  "drainerCloseToSupermana",
-  "carrierCloseToPool",
-  "carrierPointBonus",
-  "carrierScoresThisTurn",
-  "carrierScoresNextTurn",
-  "winningCarrier",
-  "drainerPickupScoresThisTurn",
-  "manaToOwnerPool",
-  "manaPointsAttraction",
-  "manaDrainerControl",
-  "supermanaDrainerControl",
-  "monCloseToCenter",
-  "spiritCloseToEnemy",
-  "spiritOnOwnBase",
-  "angelCloseToDrainer",
-  "angelGuardingDrainer",
-  "attackerCloseToEnemyDrainer",
-  "drainerThreatImmediate",
-  "drainerThreatWalk",
-  "carrierThreatFactor",
-  "manaToNearestPool",
-  "manaStepQueue1",
-  "manaStepQueue2",
-  "manaStepQueue3",
-  "manaStepQueue4",
-  "manaStepQueue5",
-  "manaStepWinThreat",
-  "drainerTripTurn1",
-  "drainerTripTurn2",
-  "drainerTripTurn3",
-  "drainerTripTurn4",
-  "supermanaCarrier",
-  "scoreShape10",
-  "scoreShape20",
-  "scoreShape21",
-  "scoreShape30",
-  "scoreShape31",
-  "scoreShape32",
-  "tripGradient",
-  "raceHalfTurn",
-  "threatMoverScaleSpare",
-  "threatMoverScaleFew",
-  "tripTwoPointScale",
-] as const;
-
-export type EvalWeights = Readonly<Record<(typeof EVAL_WEIGHT_KEYS)[number], number>>;
-
-export function normalizeEvalWeights(weights: unknown): EvalWeights {
-  if (typeof weights !== "object" || weights === null || Array.isArray(weights)) {
-    throw new TypeError("fast evaluation weights must be an object");
-  }
-  const values = weights as Readonly<Record<string, unknown>>;
-  // The all-keys literal gives every normalized object one shared in-object-property
-  // map; incremental construction from {} would store properties out-of-object and
-  // make every weights load in the hot evaluator measurably slower.
-  const normalized: {
-    -readonly [Key in keyof EvalWeights]: EvalWeights[Key];
-  } = {
+function emptyEvalWeights() {
+  return {
     scoreUnit: 0,
     potion: 0,
     bomb: 0,
@@ -98,6 +32,8 @@ export function normalizeEvalWeights(weights: unknown): EvalWeights {
     monCloseToCenter: 0,
     spiritCloseToEnemy: 0,
     spiritOnOwnBase: 0,
+    spiritManaSteal: 0,
+    spiritManaAssist: 0,
     angelCloseToDrainer: 0,
     angelGuardingDrainer: 0,
     attackerCloseToEnemyDrainer: 0,
@@ -128,6 +64,21 @@ export function normalizeEvalWeights(weights: unknown): EvalWeights {
     threatMoverScaleFew: 0,
     tripTwoPointScale: 0,
   };
+}
+
+export type EvalWeights = Readonly<ReturnType<typeof emptyEvalWeights>>;
+
+const EVAL_WEIGHT_KEYS = Object.keys(emptyEvalWeights()) as (keyof EvalWeights)[];
+
+export function normalizeEvalWeights(weights: unknown): EvalWeights {
+  if (typeof weights !== "object" || weights === null || Array.isArray(weights)) {
+    throw new TypeError("fast evaluation weights must be an object");
+  }
+  const values = weights as Readonly<Record<string, unknown>>;
+  // The all-keys literal gives every normalized object one shared in-object-property
+  // map; incremental construction from {} would store properties out-of-object and
+  // make every weights load in the hot evaluator measurably slower.
+  const normalized = emptyEvalWeights();
   for (const key of EVAL_WEIGHT_KEYS) {
     const value = values[key];
     if (typeof value !== "number") {
@@ -171,6 +122,8 @@ export const DEFAULT_WEIGHTS: EvalWeights = normalizeEvalWeights({
   monCloseToCenter: 210,
   spiritCloseToEnemy: 200,
   spiritOnOwnBase: 180,
+  spiritManaSteal: 13_500,
+  spiritManaAssist: 3_900,
   angelCloseToDrainer: 150,
   angelGuardingDrainer: 260,
   attackerCloseToEnemyDrainer: 150,
@@ -188,7 +141,7 @@ export const DEFAULT_WEIGHTS: EvalWeights = normalizeEvalWeights({
   drainerTripTurn2: 2_200,
   drainerTripTurn3: 1_000,
   drainerTripTurn4: 400,
-  supermanaCarrier: 4_000,
+  supermanaCarrier: 1_000,
   scoreShape10: -6_824,
   scoreShape20: -6_978,
   scoreShape21: -3_085,

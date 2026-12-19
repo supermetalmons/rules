@@ -1,5 +1,9 @@
-import { BOARD_CELLS, BOARD_SIZE } from "../engine/board/geometry.js";
-import { MONS_MOVES_PER_TURN, TARGET_SCORE } from "../engine/board/config.js";
+import { BOARD_CELLS } from "../engine/board/geometry.js";
+import {
+  ACTIONS_PER_TURN,
+  MONS_MOVES_PER_TURN,
+  TARGET_SCORE,
+} from "../engine/board/config.js";
 import {
   CENTER_ROW_DISTANCE,
   CONS_BOMB,
@@ -15,10 +19,13 @@ import {
   COLOR_COUNT,
   MON_KIND_COUNT,
   MYSTIC_TARGETS,
+  NEAREST_POOL,
+  NEIGHBORS,
   OCC_MANA,
   OCC_MON,
   OWN_POOL_DISTANCE,
   POOL_DISTANCE,
+  SPIRIT_TARGETS,
   SQ_MON_BASE,
   SQ_SUPERMANA_BASE,
   SUPERMANA_BASE_INDEX,
@@ -31,12 +38,15 @@ import {
   i32,
   manaScoreValue,
   midpoint,
+  squareIsRegularForMovement,
   u8,
 } from "./board.js";
 import { rethrowFastWorkspaceAllocation } from "./allocation.js";
 import {
   awakeAngelGuards,
   canUseAction,
+  emptyAfterSpiritMoves,
+  hasMovableFreeRegularMana,
   manaMoveAllowed,
   type FastPosition,
 } from "./state.js";
@@ -58,23 +68,6 @@ import {
 } from "./evaluation-weights.js";
 
 export const WIN_VALUE = 1_000_000;
-
-const POOL_INDICES = Int32Array.of(
-  0,
-  BOARD_SIZE - 1,
-  BOARD_CELLS - BOARD_SIZE,
-  BOARD_CELLS - 1,
-);
-
-function hasAdjacentScoringPool(position: FastPosition, index: number): boolean {
-  for (let slot = 0; slot < POOL_INDICES.length; slot += 1) {
-    const pool = i32(POOL_INDICES, slot);
-    if (chebyshev(index, pool) === 1 && manaMoveAllowed(position, pool)) {
-      return true;
-    }
-  }
-  return false;
-}
 
 function learnedProResidual(position: FastPosition, numerators: Int16Array): number {
   const leadingScore =
@@ -275,6 +268,151 @@ function estimatedAttackSteps(
   return best;
 }
 
+function spiritWalk(
+  position: FastPosition,
+  spirit: number,
+  from: number,
+  to: number,
+  budget: number,
+  pushed: number,
+  landing: number,
+): number {
+  const distance = chebyshev(from, to);
+  if (distance <= 1 || distance > budget) return distance;
+  const start = i32(NEIGHBORS.starts, from);
+  const end = start + i32(NEIGHBORS.counts, from);
+  let best = budget + 1;
+  for (let i = start; i < end; i += 1) {
+    const next = i32(NEIGHBORS.list, i);
+    if (
+      next === landing ||
+      chebyshev(next, to) >= best - 1 ||
+      !emptyAfterSpiritMoves(position, next, spirit, pushed) ||
+      !squareIsRegularForMovement(position.squares[next] ?? 0)
+    ) {
+      continue;
+    }
+    const length =
+      1 + spiritWalk(position, spirit, next, to, best - 2, pushed, landing);
+    if (length < best) best = length;
+    if (best === distance) break;
+  }
+  return best;
+}
+
+// Masks index the original mana slots. Only an assist needs a landing square.
+function spiritPlan(
+  position: FastPosition,
+  spirit: number,
+  from: number,
+  steps: number,
+  actions: number,
+  steals: number,
+  assists: number,
+  pushed = 0,
+  landing = -1,
+): number {
+  let best = 0;
+  let ceiling = 0;
+  for (let bits = steals; bits && ceiling < actions * 2; bits &= bits - 1) ceiling += 2;
+  if (assists && ceiling < actions * 2) ceiling += 1;
+
+  for (let targets = steals | assists; targets; targets &= targets - 1) {
+    const bit = targets & -targets;
+    const target = i32(position.manaIndices, 31 - Math.clz32(bit));
+    if (chebyshev(from, target) > steps + 2) continue;
+    const steal = (steals & bit) !== 0;
+    const pool = u8(NEAREST_POOL, target);
+    if (pool !== spirit && !manaMoveAllowed(position, pool)) continue;
+    if (steal && cellCooldown(position.cells[pool] ?? 0) !== 0) continue;
+    const nextSteals = steals & ~bit;
+    const nextAssists = steal ? assists : 0;
+    const choices = steal ? 1 : i32(NEIGHBORS.counts, pool);
+    const start = i32(SPIRIT_TARGETS.starts, target);
+    const end = start + i32(SPIRIT_TARGETS.counts, target);
+    for (let i = start; i < end; i += 1) {
+      const origin = i32(SPIRIT_TARGETS.list, i);
+      if (
+        origin === pool ||
+        origin === landing ||
+        chebyshev(from, origin) > steps ||
+        !emptyAfterSpiritMoves(position, origin, spirit, pushed) ||
+        !squareIsRegularForMovement(position.squares[origin] ?? 0)
+      ) {
+        continue;
+      }
+      const walk = spiritWalk(position, spirit, from, origin, steps, pushed, landing);
+      if (walk > steps) continue;
+      if (
+        steal &&
+        landing < 0 &&
+        walk > 0 &&
+        walk === steps &&
+        !hasMovableFreeRegularMana(position, spirit, origin, pushed)
+      ) {
+        continue;
+      }
+      for (let j = 0; j < choices; j += 1) {
+        let via = landing;
+        if (!steal) {
+          via = i32(NEIGHBORS.list, i32(NEIGHBORS.starts, pool) + j);
+          if (
+            chebyshev(via, target) !== 1 ||
+            !emptyAfterSpiritMoves(position, via, spirit, pushed)
+          ) {
+            continue;
+          }
+        }
+        let points = steal ? 2 : 1;
+        if (actions > 1 && (nextSteals || nextAssists)) {
+          points += spiritPlan(
+            position,
+            spirit,
+            origin,
+            steps - walk,
+            actions - 1,
+            nextSteals,
+            nextAssists,
+            pushed | bit,
+            via,
+          );
+        }
+        if (points > best) best = points;
+        if (best === ceiling) return best;
+      }
+    }
+  }
+  return best;
+}
+
+function spiritPoints(
+  position: FastPosition,
+  color: number,
+  steals: number,
+  assists: number,
+): number {
+  if (steals === 0 && assists === 0) return 0;
+  const active = color === position.active;
+  const spirit = position.monLocations[KIND_SPIRIT * COLOR_COUNT + color] ?? -1;
+  if (spirit < 0) return 0;
+  const cell = position.cells[spirit] ?? 0;
+  if (
+    cellCooldown(cell) > (active ? 0 : 1) ||
+    cellConsumable(cell) !== 0 ||
+    cellMana(cell) !== 0 ||
+    (active && (position.manaMoves !== 0 || !canUseAction(position)))
+  ) {
+    return 0;
+  }
+  const actions = active
+    ? ACTIONS_PER_TURN - position.actionsUsed + (position.potions[color] ?? 0)
+    : 1;
+  const steps = MONS_MOVES_PER_TURN - (active ? position.monsMoves : 0);
+  // One assist plus two-point steals can reach the target even from zero.
+  const limit = Math.min(actions, Math.ceil((TARGET_SCORE + 1) / 2));
+  return spiritPlan(position, spirit, spirit, steps, limit, steals, assists);
+}
+
 export function evaluateWithTables(
   position: FastPosition,
   tables: EvalTables,
@@ -306,7 +444,9 @@ export function evaluateWithTables(
   let twoPointPickupWhite = UNREACHABLE_DISTANCE;
   let twoPointPickupBlack = UNREACHABLE_DISTANCE;
   const remaining = MONS_MOVES_PER_TURN - position.monsMoves;
-  const windowTracking = winsNextTurnThreat !== 0;
+  const inactive = position.active ^ 1;
+  const inactiveScore = inactive === 0 ? position.whiteScore : position.blackScore;
+  const windowTracking = winsNextTurnThreat !== 0 && inactiveScore + 3 >= TARGET_SCORE;
   const needWhite = TARGET_SCORE - position.whiteScore;
   const needBlack = TARGET_SCORE - position.blackScore;
   let manaStepWin = 0;
@@ -314,28 +454,20 @@ export function evaluateWithTables(
   let manaStepTurnsBlack = RACE_MAX_TURNS;
   let tripTurnsWhite = RACE_MAX_TURNS;
   let tripTurnsBlack = RACE_MAX_TURNS;
-  let pickupNextWhite = false;
-  let pickupNextBlack = false;
-  if (windowTracking) {
-    if (drainerWhite >= 0) {
-      const cell = cells[drainerWhite] ?? 0;
-      pickupNextWhite =
-        cellCooldown(cell) <= 1 && cellMana(cell) === 0 && cellConsumable(cell) === 0;
-    }
-    if (drainerBlack >= 0) {
-      const cell = cells[drainerBlack] ?? 0;
-      pickupNextBlack =
-        cellCooldown(cell) <= 1 && cellMana(cell) === 0 && cellConsumable(cell) === 0;
-    }
+  const inactiveDrainer = inactive === 0 ? drainerWhite : drainerBlack;
+  let pickupNext = false;
+  if (windowTracking && inactiveDrainer >= 0) {
+    const cell = cells[inactiveDrainer] ?? 0;
+    pickupNext =
+      cellCooldown(cell) <= 1 && cellMana(cell) === 0 && cellConsumable(cell) === 0;
   }
-  let pickupBestPointsWhite = 0;
-  let pickupBestPointsBlack = 0;
-  let pickupBestAdjacentOwnWhite = false;
-  let pickupBestAdjacentOwnBlack = false;
-  let manaMoveCountWhite = 0;
-  let manaMoveCountBlack = 0;
-  let carrierNextPointsWhite = 0;
-  let carrierNextPointsBlack = 0;
+  let pickupPoints = 0;
+  let pickupBestAdjacentOwn = false;
+  let manaMoveCount = 0;
+  let carrierPoints = 0;
+  let steals = 0;
+  let activeAssists = 0;
+  let inactiveAssists = 0;
 
   for (let slot = 0; slot < position.manaCount; slot += 1) {
     const index = manaIndices[slot] ?? 0;
@@ -368,51 +500,21 @@ export function evaluateWithTables(
       }
     }
     if (windowTracking) {
-      let manaMoveTarget = false;
+      const canScore =
+        mana === inactive + 1 &&
+        scoreDistance === 1 &&
+        manaMoveAllowed(position, u8(NEAREST_POOL, index));
+      if (canScore) manaMoveCount += 1;
       if (
-        mana !== MANA_SUPER &&
-        scoreDistance <= 1 &&
-        hasAdjacentScoringPool(position, index)
+        pickupNext &&
+        chebyshev(inactiveDrainer, index) + scoreDistance <= MONS_MOVES_PER_TURN
       ) {
-        manaMoveTarget = true;
-        if (mana - 1 === 0) {
-          if (manaMoveCountWhite < 2) manaMoveCountWhite += 1;
-        } else if (manaMoveCountBlack < 2) {
-          manaMoveCountBlack += 1;
-        }
-      }
-      if (pickupNextWhite) {
-        const distance = drainerReadyWhite
-          ? distanceWhite
-          : chebyshev(drainerWhite, index);
-        if (distance + scoreDistance <= MONS_MOVES_PER_TURN) {
-          const points = manaScoreValue(mana, 0);
-          if (points > pickupBestPointsWhite) {
-            pickupBestPointsWhite = points;
-            pickupBestAdjacentOwnWhite = manaMoveTarget && mana - 1 === 0;
-          } else if (
-            points === pickupBestPointsWhite &&
-            !(manaMoveTarget && mana - 1 === 0)
-          ) {
-            pickupBestAdjacentOwnWhite = false;
-          }
-        }
-      }
-      if (pickupNextBlack) {
-        const distance = drainerReadyBlack
-          ? distanceBlack
-          : chebyshev(drainerBlack, index);
-        if (distance + scoreDistance <= MONS_MOVES_PER_TURN) {
-          const points = manaScoreValue(mana, 1);
-          if (points > pickupBestPointsBlack) {
-            pickupBestPointsBlack = points;
-            pickupBestAdjacentOwnBlack = manaMoveTarget && mana - 1 === 1;
-          } else if (
-            points === pickupBestPointsBlack &&
-            !(manaMoveTarget && mana - 1 === 1)
-          ) {
-            pickupBestAdjacentOwnBlack = false;
-          }
+        const points = manaScoreValue(mana, inactive);
+        if (points > pickupPoints) {
+          pickupPoints = points;
+          pickupBestAdjacentOwn = canScore;
+        } else if (points === pickupPoints && !canScore) {
+          pickupBestAdjacentOwn = false;
         }
       }
     }
@@ -437,6 +539,11 @@ export function evaluateWithTables(
     } else {
       const ownerColor = mana - 1;
       const ownerSign = ownerColor === 0 ? 1 : -1;
+      if (scoreDistance === 1 && ownerColor === inactive) steals |= 1 << slot;
+      if (scoreDistance === 2) {
+        if (ownerColor === inactive) inactiveAssists |= 1 << slot;
+        else activeAssists |= 1 << slot;
+      }
       value +=
         ownerSign *
         (tables.manaToOwnerPool[
@@ -457,6 +564,14 @@ export function evaluateWithTables(
     }
   }
 
+  if (steals || activeAssists || inactiveAssists) {
+    const points = spiritPoints(position, position.active, steals, activeAssists);
+    const reply = spiritPoints(position, inactive, 0, inactiveAssists);
+    value +=
+      (position.active === 0 ? 1 : -1) *
+      ((points >> 1) * weights.spiritManaSteal +
+        ((points & 1) - reply) * weights.spiritManaAssist);
+  }
   if (manaStepWin !== 0) {
     value +=
       weights.manaStepWinThreat *
@@ -500,13 +615,7 @@ export function evaluateWithTables(
           value += sign * weights.carrierScoresThisTurn * points;
         } else if (color !== position.active && poolDistance <= MONS_MOVES_PER_TURN) {
           value += sign * weights.carrierScoresNextTurn * points;
-          if (windowTracking) {
-            if (color === 0) {
-              if (points > carrierNextPointsWhite) carrierNextPointsWhite = points;
-            } else if (points > carrierNextPointsBlack) {
-              carrierNextPointsBlack = points;
-            }
-          }
+          if (points > carrierPoints) carrierPoints = points;
         }
         const ownScore = color === 0 ? position.whiteScore : position.blackScore;
         if (points >= TARGET_SCORE - ownScore) {
@@ -526,7 +635,13 @@ export function evaluateWithTables(
         const pickupScoreDistance =
           onePointPickup < twoPointPickup ? onePointPickup : twoPointPickup;
         const tripBudget = color === position.active ? remaining : MONS_MOVES_PER_TURN;
-        let tripTable = tables.drainerTrip;
+        const guarded = awakeAngelGuards(position, color, index);
+        let tripTable =
+          carriedMana !== 0 &&
+          manaScoreValue(carriedMana, color) === 2 &&
+          (color === position.active || guarded)
+            ? tables.drainerTripTwoPoint
+            : tables.drainerTrip;
         let tripSteps =
           carriedMana !== 0
             ? (POOL_DISTANCE[index] ?? 0)
@@ -576,7 +691,6 @@ export function evaluateWithTables(
           plan += weights.drainerPickupScoresThisTurn;
         }
         value += sign * plan;
-        const guarded = awakeAngelGuards(position, color, index);
         const threatSteps = estimatedAttackSteps(position, index, color, guarded);
         const carrying = carriedMana !== 0;
         const bucket =
@@ -652,15 +766,8 @@ export function evaluateWithTables(
   }
 
   if (windowTracking) {
-    const inactive = position.active ^ 1;
     const inactiveSign = inactive === 0 ? 1 : -1;
-    const pickupPoints = inactive === 0 ? pickupBestPointsWhite : pickupBestPointsBlack;
-    const carrierPoints =
-      inactive === 0 ? carrierNextPointsWhite : carrierNextPointsBlack;
-    const manaMoveCount = inactive === 0 ? manaMoveCountWhite : manaMoveCountBlack;
     const manaMoveWindow = manaMoveCount > 0;
-    const pickupBestAdjacentOwn =
-      inactive === 0 ? pickupBestAdjacentOwnWhite : pickupBestAdjacentOwnBlack;
     const spareManaMove =
       manaMoveCount >= 2 || (manaMoveCount === 1 && !pickupBestAdjacentOwn);
     let window = pickupPoints;
@@ -669,7 +776,6 @@ export function evaluateWithTables(
     if (carrierWindow > 0 && manaMoveWindow) carrierWindow += 1;
     if (carrierWindow > window) window = carrierWindow;
     if (manaMoveWindow && window < 1) window = 1;
-    const inactiveScore = inactive === 0 ? position.whiteScore : position.blackScore;
     if (window > 0 && inactiveScore + window >= TARGET_SCORE) {
       value += inactiveSign * winsNextTurnThreat;
     }

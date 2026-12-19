@@ -264,13 +264,13 @@ describe("packed automove search", () => {
     );
 
     expect(outcome).toEqual({
-      move: 16_730_856,
-      score: -14_631.5,
+      move: 16_695_768,
+      score: -11_421.5,
       depth: 7,
       nodes: 2_000_000,
       supported: true,
     });
-    expect(inputArrayFen(moveToInputs(outcome.move))).toBe("l8,5;l7,5");
+    expect(inputArrayFen(moveToInputs(outcome.move))).toBe("l5,4;l4,4");
     expect(
       game.fork().processInput(moveToInputs(outcome.move), false, false).kind,
     ).toBe("events");
