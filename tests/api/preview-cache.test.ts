@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Game, type Input } from "../../src/entrypoints/mons-rules.js";
+import { GameHistory } from "../../src/engine/game/history.js";
 import * as options from "../../src/engine/game/input-options.js";
 import { MonsGame } from "../../src/engine/game/mons-game.js";
 
@@ -12,7 +13,7 @@ const move = [
 
 afterEach(() => vi.restoreAllMocks());
 
-describe("partial previews", () => {
+describe("input previews", () => {
   it("shares the start query's options with later previews and play", () => {
     const game = new Game();
     const fork = vi.spyOn(MonsGame.prototype, "fork");
@@ -37,7 +38,7 @@ describe("partial previews", () => {
     expect(game.preview([start])).toEqual(partial);
   });
 
-  it("detaches cached results and simulates complete moves and takebacks", () => {
+  it("detaches cached results and simulates complete moves", () => {
     const game = new Game();
     const before = game.toFen();
     const starts = game.preview([]);
@@ -56,11 +57,29 @@ describe("partial previews", () => {
     expect(game.toFen()).toBe(before);
     expect(game.trackingEntries).toEqual([]);
     expect(game.play(move)).toEqual(preview);
+  });
+
+  it("previews takebacks without copying the game or preparing a history change", () => {
+    const game = new Game();
+    const copy = vi.spyOn(MonsGame.prototype, "copy");
+    const prepare = vi.spyOn(GameHistory.prototype, "prepareTakeback");
+    const inputs = [{ kind: "takeback" }] as const;
+    const before = game.toFen();
+    expect(game.preview(inputs)).toEqual({ kind: "invalid", inputFen: "z" });
+    expect(game.play(move).kind).toBe("complete");
+    const after = game.toFen();
+    const fens = game.takebackFens;
     const entries = game.trackingEntries;
-    const takeback = game.preview([{ kind: "takeback" }]);
+    const takeback = game.preview(inputs);
+    expect(takeback).toEqual({ kind: "complete", inputFen: "z", events: inputs });
+    expect(copy).not.toHaveBeenCalled();
+    expect(prepare).not.toHaveBeenCalled();
+    expect(game.toFen()).toBe(after);
+    expect(game.takebackFens).toEqual(fens);
     expect(game.trackingEntries).toEqual(entries);
     expect(game.takeback()).toEqual(takeback);
     expect(game.toFen()).toBe(before);
+    expect(game.preview(inputs)).toEqual({ kind: "invalid", inputFen: "z" });
   });
 
   it("keeps play and history identical after a signed-zero preview at counter capacity", () => {

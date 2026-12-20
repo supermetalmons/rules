@@ -8,10 +8,13 @@ type ReplayProgress = {
 };
 
 type InterleavedReplayResult = ReplayProgress & {
-  readonly status: "complete" | "invalid-move" | "missing-move" | "stopped";
+  readonly status:
+    "complete" | "invalid-move" | "invalid-takeback" | "missing-move" | "stopped";
 };
 
 type AfterReplayMove = (game: MonsGame, progress: ReplayProgress) => boolean;
+
+type ReplayBuffer = { record: string[] } | { prefix: readonly string[] };
 
 function parseReplayMove(move: string): Input[] | undefined {
   if (move === "") return undefined;
@@ -24,7 +27,10 @@ export function replayInterleavedMoves(
   whiteMoves: readonly string[],
   blackMoves: readonly string[],
   afterMove?: AfterReplayMove,
+  buffer?: ReplayBuffer,
 ): InterleavedReplayResult {
+  const record = buffer && "record" in buffer ? buffer.record : undefined;
+  const prefix = buffer && "prefix" in buffer ? buffer.prefix : undefined;
   let whiteMovesProcessed = 0;
   let blackMovesProcessed = 0;
 
@@ -35,7 +41,8 @@ export function replayInterleavedMoves(
     const whiteTurn = game.activeColor === Color.White;
     const moves = whiteTurn ? whiteMoves : blackMoves;
     const moveIndex = whiteTurn ? whiteMovesProcessed : blackMovesProcessed;
-    const move = moves[moveIndex];
+    const ply = whiteMovesProcessed + blackMovesProcessed;
+    const move = prefix && ply < prefix.length ? prefix[ply] : moves[moveIndex];
     if (move === undefined) {
       return {
         status: "missing-move",
@@ -44,6 +51,7 @@ export function replayInterleavedMoves(
       };
     }
 
+    record?.push(move);
     const inputs = parseReplayMove(move);
     if (inputs === undefined) {
       return {
@@ -55,7 +63,10 @@ export function replayInterleavedMoves(
     const output = game.processInput(inputs, false, false);
     if (output.kind !== "events" || output.events.length === 0) {
       return {
-        status: "invalid-move",
+        status:
+          inputs.length === 1 && inputs[0]?.kind === "takeback"
+            ? "invalid-takeback"
+            : "invalid-move",
         whiteMovesProcessed,
         blackMovesProcessed,
       };

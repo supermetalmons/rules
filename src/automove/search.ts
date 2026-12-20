@@ -164,7 +164,7 @@ export class FastSearcher {
       let completedDepth = 0;
       for (let depth = 1; depth <= maxDepth; depth += 1) {
         if (depth === 2) {
-          if (this.#nodes >= this.#nodeLimit || !this.#table.prepare(this.#checkTimeout)) {
+          if (this.#nodes >= this.#nodeLimit || !this.#table.prepare(this.#checkTimeout, maxNodes)) {
             this.#stopped = true;
             break;
           }

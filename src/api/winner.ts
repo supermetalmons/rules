@@ -5,8 +5,10 @@ import { Color, type MatchResolution, type MatchSubmission } from "./types.js";
 
 /** Validate two independently submitted end states and move histories. */
 export function resolveMatch(submission: MatchSubmission): MatchResolution {
-  const whiteGame = submittedGame(submission.white.fen);
-  const blackGame = submittedGame(submission.black.fen);
+  const whiteFen = submission.white.fen;
+  const blackFen = submission.black.fen;
+  const whiteGame = submittedGame(whiteFen);
+  const blackGame = submittedGame(blackFen);
 
   if (whiteGame === undefined || blackGame === undefined) {
     if (whiteGame === undefined && blackGame === undefined) {
@@ -21,36 +23,38 @@ export function resolveMatch(submission: MatchSubmission): MatchResolution {
     return { kind: "invalid" };
   }
 
-  const normalizedWhiteFen = whiteGame.fen();
-  const normalizedBlackFen = blackGame.fen();
   if (whiteGame.winnerColor() === undefined && blackGame.winnerColor() === undefined) {
     return { kind: "ongoing" };
   }
 
-  const replay = new MonsGame(false, whiteGame.variant());
-  let resolution: MatchResolution | undefined;
-  replayInterleavedMoves(
-    replay,
-    submission.white.moves,
-    submission.black.moves,
-    (replayedGame, { whiteMovesProcessed, blackMovesProcessed }) => {
-      const winner = replayedGame.winnerColor();
-      if (winner === undefined) return true;
-
-      const submittedEveryWinnerMove =
-        winner === EngineColor.White
-          ? whiteMovesProcessed === submission.white.moves.length
-          : blackMovesProcessed === submission.black.moves.length;
-      const submittedWinnerFen =
-        winner === EngineColor.White ? normalizedWhiteFen : normalizedBlackFen;
-      resolution =
-        submittedEveryWinnerMove && submittedWinnerFen === replayedGame.fen()
-          ? { kind: "winner", winner }
-          : { kind: "invalid" };
-      return false;
-    },
-  );
-  return resolution ?? { kind: "invalid" };
+  const whiteMoves = submission.white.moves;
+  const blackMoves = submission.black.moves;
+  const variant = whiteGame.variant();
+  const prefix: string[] = [];
+  const replay = (withTakebacks: boolean) => {
+    const game = MonsGame.forReplay(variant, withTakebacks);
+    const result = replayInterleavedMoves(
+      game,
+      whiteMoves,
+      blackMoves,
+      (state) => state.winnerColor() === undefined,
+      withTakebacks ? { prefix } : { record: prefix },
+    );
+    return { game, result };
+  };
+  const first = replay(false);
+  const { game, result } =
+    first.result.status === "invalid-takeback" ? replay(true) : first;
+  const winner = game.winnerColor();
+  if (winner === undefined) return { kind: "invalid" };
+  const submittedEveryWinnerMove =
+    winner === EngineColor.White
+      ? result.whiteMovesProcessed === whiteMoves.length
+      : result.blackMovesProcessed === blackMoves.length;
+  const submittedWinnerFen = winner === EngineColor.White ? whiteFen : blackFen;
+  return submittedEveryWinnerMove && submittedWinnerFen === game.fen()
+    ? { kind: "winner", winner }
+    : { kind: "invalid" };
 }
 
 function submittedGame(fen: string): MonsGame | undefined {

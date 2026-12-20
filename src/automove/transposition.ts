@@ -11,6 +11,8 @@ import type { FastPosition } from "./state.js";
 
 const CAPACITY = 1 << 20;
 const MASK = CAPACITY - 1;
+// At this size a 32-bit index plus the records costs as much as a dense table.
+const DENSE_THRESHOLD = (CAPACITY * 3) / 4;
 const TERMINAL_THRESHOLD = WIN_VALUE - MAX_PLY;
 const SCORE_SHIFT = 9;
 
@@ -91,37 +93,59 @@ export function canReuseBound(
   );
 }
 
-// The slot and keyHi recover the low 20 bits of keyLo, leaving room for the generation.
-function entryOffset(keyLo: number, keyHi: number): number {
-  return ((keyLo ^ (keyHi * 3)) & MASK) << 2;
+function tableSlot(keyLo: number, keyHi: number): number {
+  return (keyLo ^ (keyHi * 3)) & MASK;
 }
 
 export class TranspositionTable {
   #entries = new Int32Array(0);
+  #index: Uint16Array | Uint32Array | undefined;
+  #count = 0;
   #generation = 0;
 
-  public prepare(checkTimeout: () => boolean): boolean {
-    const allocate = this.#entries.length === 0;
+  public prepare(checkTimeout: () => boolean, maxNodes = CAPACITY): boolean {
+    const capacity = maxNodes < DENSE_THRESHOLD ? maxNodes : CAPACITY;
+    const allocate = this.#entries.length < capacity * 4;
     if (allocate) {
       if (checkTimeout()) return false;
       try {
-        this.#entries = new Int32Array(CAPACITY * 4);
+        const entries = new Int32Array(capacity * 4);
+        this.#index =
+          capacity === CAPACITY
+            ? undefined
+            : capacity <= 0xffff
+              ? new Uint16Array(CAPACITY)
+              : new Uint32Array(CAPACITY);
+        this.#entries = entries;
+        this.#generation = 0;
       } catch (error) {
         rethrowFastWorkspaceAllocation(error);
       }
     }
-    if (this.#generation === MASK) {
-      this.#entries.fill(0);
-      this.#generation = 0;
+    if (this.#index !== undefined) {
+      this.#count = 0;
+    } else {
+      if (this.#generation === MASK) {
+        this.#entries.fill(0);
+        this.#generation = 0;
+      }
+      this.#generation += 1;
     }
-    this.#generation += 1;
     return !allocate || !checkTimeout();
   }
 
   public lookup(keyLo: number, keyHi: number): number | undefined {
-    const offset = entryOffset(keyLo, keyHi);
-    const stamp = (keyLo & ~MASK) | this.#generation;
-    return this.#entries[offset] === keyHi && this.#entries[offset + 1] === stamp
+    let slot = tableSlot(keyLo, keyHi);
+    if (this.#index !== undefined) {
+      // An old index may point into this search's records. Check both key words.
+      const record = this.#index[slot] ?? 0;
+      if (record === 0 || record > this.#count) return undefined;
+      slot = record - 1;
+    } else {
+      keyLo = (keyLo & ~MASK) | this.#generation;
+    }
+    const offset = slot << 2;
+    return this.#entries[offset] === keyHi && this.#entries[offset + 1] === keyLo
       ? offset
       : undefined;
   }
@@ -135,9 +159,22 @@ export class TranspositionTable {
   }
 
   public store(keyLo: number, keyHi: number, bound: number, move: number): void {
-    const offset = entryOffset(keyLo, keyHi);
+    let slot = tableSlot(keyLo, keyHi);
+    if (this.#index !== undefined) {
+      // Each charged negamax call stores at most one record.
+      if (this.#count * 4 >= this.#entries.length) {
+        throw new RangeError("transposition table exceeded the search budget");
+      }
+      this.#count += 1;
+      this.#index[slot] = this.#count;
+      slot = this.#count - 1;
+    } else {
+      // The slot and keyHi recover the low 20 bits of keyLo.
+      keyLo = (keyLo & ~MASK) | this.#generation;
+    }
+    const offset = slot << 2;
     this.#entries[offset] = keyHi;
-    this.#entries[offset + 1] = (keyLo & ~MASK) | this.#generation;
+    this.#entries[offset + 1] = keyLo;
     this.#entries[offset + 2] = bound;
     this.#entries[offset + 3] = move;
   }

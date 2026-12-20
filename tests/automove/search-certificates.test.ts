@@ -209,7 +209,7 @@ describe("packed search result certificates", () => {
       const { searcher } = loaded(CHALLENGER_FEN);
       const profile = PACKED_SELECTION_PROFILES[mode];
       searcher.search(
-        { ...profile.limits, maxDepth: 2, maxNodes: 10_000 },
+        { ...profile.limits, maxDepth: 2, maxNodes: 100_000 },
         () => false,
         profile.weights,
       );
@@ -239,7 +239,7 @@ describe("packed search result certificates", () => {
     const outcomes = [check, check + 1].map((stopAtCheck) => {
       const { searcher } = loaded(fen);
       searcher.search(
-        { ...profile.limits, maxDepth: 2, maxNodes: 10_000 },
+        { ...profile.limits, maxDepth: 2, maxNodes: 100_000 },
         () => false,
         profile.weights,
       );

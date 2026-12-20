@@ -328,7 +328,7 @@ describe("game history", () => {
     expect(snapshots).toBe(0);
   });
 
-  it("previews a prepared takeback without mutating the game", () => {
+  it("previews a takeback without mutating the game", () => {
     const game = new MonsGame(true, GameVariant.Classic);
     expect(
       game.processInput(
@@ -397,6 +397,10 @@ describe("failed engine input application", () => {
     });
     const beforeTakeback = stateSnapshot(game);
 
+    expect(game.processInput([{ kind: "takeback" }], true, false)).toEqual({
+      kind: "invalid-input",
+    });
+    expect(stateSnapshot(game)).toEqual(beforeTakeback);
     expect(game.processInput([{ kind: "takeback" }], false, false)).toEqual({
       kind: "invalid-input",
     });

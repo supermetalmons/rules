@@ -48,16 +48,23 @@ test.
 
 ## Rules and previews
 
-Empty and single-position previews use the live engine's read-only queries.
-The results are detached before reaching the caller. Play and takeback
-invalidate these queries. Complete previews still apply events on an isolated
-game so they include turn changes, scoring and other resulting events.
+Empty and single-input previews use the live engine's read-only queries.
+A takeback preview validates the previous FEN without copying or changing
+history. Multi-input previews apply events on an isolated game so they include
+turn changes, scoring and other resulting events. The results are detached
+before reaching the caller. Play and takeback invalidate cached queries.
 
 Board storage shares encoded rows with its live read-only view. Each write
 invalidates the affected row. Forks own separate caches. The codec builds a
 table of the 216 immutable item values on first use. The compressed rules
 runner loads each independent transition without history and still checks
-both the output and final FEN. Complete-game replay retains takebacks.
+both the output and final FEN. Match resolution starts without snapshots
+and saves the move strings it reads in play order. On the first takeback
+it replays those strings, including the takeback, with snapshots enabled.
+Each submitted move is read at most once. Replay stops at the first invalid
+input or winner without inspecting later moves. The complete-game runner
+detects takebacks during its existing input validation pass.
+History verification still reconstructs the full tracking log.
 
 ## Automove
 
@@ -153,10 +160,24 @@ search applies its current ordering preferences. Entries expire at the next
 search.
 
 Transposition keys include the prior commuting mon move because it changes
-the moves searched. Each of the 1,048,576 entries occupies 16 bytes. The slot
-and high key word determine the bottom 20 bits of the low key word, so the
-entry can store the generation in their place. The remaining words hold the
-move and the signed doubled score with depth, bound type and futility tag.
+the moves searched. All modes use the same 1,048,576 slots and replacement
+rules. A new searcher allocates 2.61 MiB for Fast, 6.81 MiB for Normal or
+16 MiB for Pro when it reaches depth two. A reused searcher keeps its
+largest table until it is collected, so switching to a smaller budget
+requires no new table allocation.
+
+The Fast and Normal layouts use 16-bit and 32-bit indices respectively
+into a buffer of 16-byte records. Each negamax call spends a work unit and
+stores at most one record, so the node ceiling bounds the buffer. Each search
+resets the record count. Lookups check that the record belongs to the current
+range and that both key words match, allowing the index to be reused without
+clearing it.
+
+The Pro layout uses a dense table. The slot and high key word determine the
+bottom 20 bits of the low key word, so the entry can store the generation
+in their place. Both layouts store the move and the signed doubled score
+with depth, bound type and futility tag.
+
 Each evaluation-cache entry packs both key words, its epoch, and a doubled
 score into 16 bytes. Symmetric nonterminal clamping before storage preserves
 custom-weight saturation and Pro's half-point scores while reducing cache
@@ -179,7 +200,9 @@ and preserves selectivity on every hit.
 The active deterministic contract is
 [automove decisions v21](../test-data/automove-decisions/v21/README.md). It covers
 13 states across all three preferences, or 39 decisions, with
-`performance.now()` fixed at zero. The READMEs and manifests beside every
+`performance.now()` fixed at zero. The tests also replay all 26 Fast and
+Normal decisions with fresh searchers so each uses its compact table.
+The READMEs and manifests beside every
 protected automove corpus contain the historical provenance; do not duplicate
 or rewrite that history here.
 

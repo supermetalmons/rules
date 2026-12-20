@@ -136,16 +136,10 @@ export class Game {
     inputs: readonly EngineInput[],
     inputFen: string,
   ): InputResolution {
-    if (
-      inputs.length === 0 ||
-      (inputs.length === 1 && inputs[0]?.kind === "location")
-    ) {
+    if (inputs.length <= 1) {
       return fromEngineOutput(this.#engine.processInput(inputs, true, false), inputFen);
     }
-    const simulation =
-      inputs.length === 1 && inputs[0]?.kind === "takeback"
-        ? this.#engine.copy()
-        : this.#engine.fork();
+    const simulation = this.#engine.fork();
     return fromEngineOutput(simulation.processInput(inputs, false, false), inputFen);
   }
 

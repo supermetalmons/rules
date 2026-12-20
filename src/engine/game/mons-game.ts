@@ -186,6 +186,12 @@ export class MonsGame {
     return game;
   }
 
+  public static forReplay(variant: GameVariant, withTakebacks = false): MonsGame {
+    const game = new MonsGame(false, variant);
+    if (!withTakebacks) game.#history = game.#history.fork();
+    return game;
+  }
+
   public fen(): string {
     return gameFen(this);
   }
@@ -212,10 +218,9 @@ export class MonsGame {
     this.#queryCache.invalidate();
   }
 
-  #updateWith(otherGame: MonsGame): void {
-    const board = otherGame.board.fork();
-    this.#state.board = board;
-    this.#copyFenFieldsFrom(otherGame);
+  #updateWith(state: GameFenState): void {
+    this.#state.board = state.board.fork();
+    this.#copyFenFieldsFrom(state);
     this.invalidateProcessInputCache();
   }
 
@@ -295,20 +300,17 @@ export class MonsGame {
 
     const firstInput = input[0];
     if (input.length === 1 && firstInput?.kind === "takeback") {
-      const prepared = this.#history.prepareTakeback(
-        this.activeColor,
-        this.activeColor,
-      );
-      if (prepared === undefined) {
-        return { kind: "invalid-input" };
+      const color = this.activeColor;
+      const fen = this.#history.takebackFen(color, color);
+      if (fen === undefined) return { kind: "invalid-input" };
+      const previous = parseGameFen(fen);
+      if (previous === undefined) return { kind: "invalid-input" };
+      if (!doNotApplyEvents) {
+        const prepared = this.#history.prepareTakeback(color, color);
+        if (prepared === undefined) return { kind: "invalid-input" };
+        this.#updateWith(previous);
+        this.#history.commitTakeback(prepared);
       }
-      const previousGame = MonsGame.fromFen(prepared.previousFen, false);
-      if (previousGame === undefined) return { kind: "invalid-input" };
-      if (doNotApplyEvents) {
-        return { kind: "events", events: [{ kind: "takeback" }] };
-      }
-      this.#updateWith(previousGame);
-      this.#history.commitTakeback(prepared);
       return { kind: "events", events: [{ kind: "takeback" }] };
     }
 

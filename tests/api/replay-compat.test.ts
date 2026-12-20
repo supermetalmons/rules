@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, expectTypeOf, it } from "vitest";
+import { describe, expect, expectTypeOf, it, vi } from "vitest";
 
 import { replayInterleavedMoves } from "../../src/api/replay.js";
 import type { InputAction } from "../../src/api/types.js";
@@ -23,6 +23,7 @@ import {
   type NextInputKind,
   type Square as EngineSquare,
 } from "../../src/engine/model/domain.js";
+import { GameHistory } from "../../src/engine/game/history.js";
 import { MonsGame } from "../../src/engine/game/mons-game.js";
 import {
   Color,
@@ -73,6 +74,27 @@ function firstCompleteGame(): CompleteGame {
     throw new Error("complete-game corpus must contain at least one game");
   }
   return JSON.parse(firstLine) as CompleteGame;
+}
+
+function appendUnreadableMove(moves: string[]): void {
+  Object.defineProperty(moves, moves.length, {
+    get() {
+      throw new Error("read beyond the end of replay");
+    },
+  });
+}
+
+function allowOneReadPerMove(moves: string[]): void {
+  for (const [index, move] of moves.entries()) {
+    let read = false;
+    Object.defineProperty(moves, index, {
+      get() {
+        if (read) throw new Error(`read move ${index} twice`);
+        read = true;
+        return move;
+      },
+    });
+  }
 }
 
 function replayCompleteGame(completeGame: CompleteGame): {
@@ -296,6 +318,70 @@ describe("resolveMatch", () => {
       }),
     ).toEqual({ kind: "invalid" });
   });
+
+  it("skips history snapshots and stops reading at the winning move", () => {
+    const { game, moves } = replayCompleteGame(firstCompleteGame());
+    const fen = game.toFen();
+    const losingMoves = game.winner === Color.White ? moves.black : moves.white;
+    appendUnreadableMove(losingMoves);
+    const track = vi.spyOn(GameHistory.prototype, "completeEventApplication");
+    try {
+      expect(
+        resolveMatch({
+          white: { fen, moves: moves.white },
+          black: { fen, moves: moves.black },
+        }),
+      ).toEqual({ kind: "winner", winner: game.winner });
+      expect(track).not.toHaveBeenCalled();
+    } finally {
+      track.mockRestore();
+    }
+  });
+
+  it.each(["garbage", "z;l0,0", "z"])("stops reading after invalid %s", (move) => {
+    const { game } = replayCompleteGame(firstCompleteGame());
+    const fen = game.toFen();
+    const moves = [move];
+    appendUnreadableMove(moves);
+    expect(resolveMatch({ white: { fen, moves }, black: { fen, moves: [] } })).toEqual({
+      kind: "invalid",
+    });
+  });
+
+  it("rejects an opening takeback even if a second read would return a legal move", () => {
+    const { game, moves } = replayCompleteGame(firstCompleteGame());
+    const fen = game.toFen();
+    let reads = 0;
+    Object.defineProperty(moves.white, 0, {
+      get: () => (++reads === 1 ? "z" : WHITE_TURN[0]),
+    });
+    expect(
+      resolveMatch({
+        white: { fen, moves: moves.white },
+        black: { fen, moves: moves.black },
+      }),
+    ).toEqual({ kind: "invalid" });
+    expect(reads).toBe(1);
+  });
+
+  it.each([Color.White, Color.Black])(
+    "reads each move once for a takeback by %s",
+    (color) => {
+      const { game, moves } = replayCompleteGame(firstCompleteGame());
+      const fen = game.toFen();
+      const first = color === Color.White ? WHITE_TURN[0] : BLACK_TURN[0];
+      moves[color].unshift(first, "z");
+      allowOneReadPerMove(moves.white);
+      allowOneReadPerMove(moves.black);
+      appendUnreadableMove(game.winner === Color.White ? moves.black : moves.white);
+      expect(
+        resolveMatch({
+          white: { fen, moves: moves.white },
+          black: { fen, moves: moves.black },
+        }),
+      ).toEqual({ kind: "winner", winner: game.winner });
+    },
+  );
 
   it("validates a terminal complete-game submission", () => {
     const completeGame = firstCompleteGame();

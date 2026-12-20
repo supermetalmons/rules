@@ -116,12 +116,16 @@ export class GameHistory {
     );
   }
 
+  public takebackFen(activeColor: Color, requestedColor: Color): string | undefined {
+    if (!this.canTakeback(activeColor, requestedColor)) return undefined;
+    return this.#takebackFens[this.#takebackFens.length - 2];
+  }
+
   public prepareTakeback(
     activeColor: Color,
     requestedColor: Color,
   ): PreparedTakeback | undefined {
-    if (!this.canTakeback(activeColor, requestedColor)) return undefined;
-    const previousFen = this.#takebackFens[this.#takebackFens.length - 2];
+    const previousFen = this.takebackFen(activeColor, requestedColor);
     if (previousFen === undefined) return undefined;
     return {
       previousFen,

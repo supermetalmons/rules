@@ -254,10 +254,10 @@ describe("automove decision corpus", () => {
     ]);
   });
 
-  it("replays all 39 decisions through the public API", () => {
+  function replayDecisions(preferences: readonly Preference[]): number {
     let decisionCount = 0;
     for (const state of states) {
-      for (const preference of PREFERENCES) {
+      for (const preference of preferences) {
         decisionCount += 1;
         const expected = state.decisions[preference];
         const game = Game.fromFen(state.fen);
@@ -301,6 +301,19 @@ describe("automove decision corpus", () => {
         );
       }
     }
-    expect(decisionCount).toBe(manifest.decisionCount);
+    return decisionCount;
+  }
+
+  it("replays all 39 decisions through the public API", () => {
+    expect(replayDecisions(PREFERENCES)).toBe(manifest.decisionCount);
   }, 300_000);
+
+  it("replays all 26 Fast and Normal decisions with fresh compact tables", () => {
+    vi.stubGlobal("WeakRef", undefined);
+    try {
+      expect(replayDecisions(["fast", "normal"])).toBe(26);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }, 120_000);
 });

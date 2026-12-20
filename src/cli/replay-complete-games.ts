@@ -35,6 +35,7 @@ const VARIANT_NAMES = new Set<string>(ALL_GAME_VARIANTS);
 type CompleteGameRecord = {
   readonly gameVariant: VariantName;
   readonly turns: readonly (readonly string[])[];
+  readonly hasTakeback: boolean;
 };
 
 function isVariantName(value: string): value is VariantName {
@@ -80,6 +81,7 @@ function parseRecord(raw: string, line: number): CompleteGameRecord {
   }
 
   const turns: string[][] = [];
+  let hasTakeback = false;
   for (const [turnIndex, turnValue] of turnsValue.entries()) {
     if (!Array.isArray(turnValue) || turnValue.length === 0) {
       fail(`line ${line} turn ${turnIndex + 1} must be a non-empty array`);
@@ -95,15 +97,16 @@ function parseRecord(raw: string, line: number): CompleteGameRecord {
           `line ${line} turn ${turnIndex + 1} input ${inputIndex + 1} is not canonical input FEN: ${JSON.stringify(inputValue)}`,
         );
       }
+      if (inputValue === "z") hasTakeback = true;
       turn.push(inputValue);
     }
     turns.push(turn);
   }
-  return { gameVariant: variantValue, turns };
+  return { gameVariant: variantValue, turns, hasTakeback };
 }
 
 function replayGame(record: CompleteGameRecord, line: number): void {
-  const game = new MonsGame(false, record.gameVariant);
+  const game = MonsGame.forReplay(record.gameVariant, record.hasTakeback);
 
   for (const [turnIndex, turn] of record.turns.entries()) {
     const lastTurn = turnIndex === record.turns.length - 1;
