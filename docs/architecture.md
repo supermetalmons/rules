@@ -70,15 +70,15 @@ History verification still reconstructs the full tracking log.
 
 Automove is one flat packed-search implementation:
 
-| Modules                                    | Responsibility                                                                   |
-| ------------------------------------------ | -------------------------------------------------------------------------------- |
-| `allocation`, `board`, `state`             | Allocation failures, packed board values, position copying, mutation and hashing |
-| `bridge`                                   | Lossless conversion between engine state, packed moves, and public inputs        |
-| `moves`, `move-cache`, `ordering`          | Complete-move generation, per-search move lists and deterministic ordering       |
-| `evaluation-weights`, `evaluation`         | Validated weights, lookup tables, attack data, and position scoring              |
-| `search-tuning`, `transposition`, `search` | Search limits, bounded caches, iterative deepening, and selective PVS/negamax    |
-| `selector`                                 | Public preference profiles, deadlines, and optional searcher reuse               |
-| `suggestion`                               | Source-pure application checks and deterministic legal fallback                  |
+| Modules                                               | Responsibility                                                                   |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `allocation`, `board`, `state`                        | Allocation failures, packed board values, position copying, mutation and hashing |
+| `bridge`                                              | Lossless conversion between engine state, packed moves, and public inputs        |
+| `moves`, `move-cache`, `ordering`                     | Complete-move generation, per-search move lists and deterministic ordering       |
+| `evaluation-weights`, `mana-evaluation`, `evaluation` | Validated weights, reusable mana features, attack data, and position scoring     |
+| `search-tuning`, `transposition`, `search`            | Search limits, bounded caches, iterative deepening, and selective PVS/negamax    |
+| `selector`                                            | Public preference profiles, deadlines, and optional searcher reuse               |
+| `suggestion`                                          | Source-pure application checks and deterministic legal fallback                  |
 
 The public profiles are fixed:
 
@@ -152,6 +152,14 @@ opponent's turn gets the ordinary trip value. In Fast mode, the estimate of
 the opponent's next score combines one delivery with a separate mana step.
 The evaluator skips this check when even three points would fall short.
 
+Each searcher caches 256 summaries of loose mana, including Drainer distances,
+pickup routes, pool distances and the targets of possible Spirit pushes.
+Copies of a position share a counter that assigns a distinct revision to
+each change in loose mana. A cache hit requires the same revision and the
+same locations of awake Drainers. Loading a new root or changing weight
+tables invalidates the summaries. The evaluator still checks pool access,
+Spirit routes, score and remaining moves against the current position.
+
 Static evaluation and raw move lists share the same position key. The move
 cache stores up to 48 moves and their initial ordering scores per entry in
 4,096 slots. Longer lists bypass the cache. Each hit copies the list into
@@ -177,6 +185,15 @@ The Pro layout uses a dense table. The slot and high key word determine the
 bottom 20 bits of the low key word, so the entry can store the generation
 in their place. Both layouts store the move and the signed doubled score
 with depth, bound type and futility tag.
+
+Bit 26 of the stored move records whether every alternative will remain
+quiet even with the maximum history bonus. The first two ordering keys
+establish this condition before the remaining moves are ranked. At depth
+one or two the search checks for newly eligible killer moves and recomputes
+the futility test against the current window. If all alternatives would be
+pruned, it searches the stored move without generating the list. A beta
+cutoff still takes precedence over pruning. The flag carries no score and
+does not change which transposition bounds can be reused.
 
 Each evaluation-cache entry packs both key words, its epoch, and a doubled
 score into 16 bytes. Symmetric nonterminal clamping before storage preserves

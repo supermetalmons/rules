@@ -14,9 +14,7 @@ import {
   KIND_DRAINER,
   KIND_MYSTIC,
   KIND_SPIRIT,
-  MANA_BLACK,
   MANA_SUPER,
-  MANA_WHITE,
   COLOR_COUNT,
   MON_KIND_COUNT,
   MYSTIC_TARGETS,
@@ -42,6 +40,7 @@ import {
   squareIsRegularForMovement,
   u8,
 } from "./board.js";
+import { summarizeMana, type ManaCache } from "./mana-evaluation.js";
 import { rethrowFastWorkspaceAllocation } from "./allocation.js";
 import {
   awakeAngelGuards,
@@ -54,7 +53,6 @@ import {
   type FastPosition,
 } from "./state.js";
 import {
-  DISTANCE_TABLE_SIZE,
   THREAT_BUCKETS,
   THREAT_BUCKET_EXPOSED,
   THREAT_BUCKET_FEW,
@@ -414,6 +412,7 @@ export function evaluateWithTables(
   position: FastPosition,
   tables: EvalTables,
   winsNextTurnThreat = 0,
+  manaCache?: ManaCache,
 ): number {
   const weights = tables.weights;
   const cells = position.cells;
@@ -434,133 +433,35 @@ export function evaluateWithTables(
     drainerWhite >= 0 && cellCooldown(cells[drainerWhite] ?? 0) === 0;
   const drainerReadyBlack =
     drainerBlack >= 0 && cellCooldown(cells[drainerBlack] ?? 0) === 0;
-  let nearestManaWhite = UNREACHABLE_DISTANCE;
-  let nearestManaBlack = UNREACHABLE_DISTANCE;
-  let onePointPickupWhite = UNREACHABLE_DISTANCE;
-  let onePointPickupBlack = UNREACHABLE_DISTANCE;
-  let twoPointPickupWhite = UNREACHABLE_DISTANCE;
-  let twoPointPickupBlack = UNREACHABLE_DISTANCE;
   const remaining = MONS_MOVES_PER_TURN - position.monsMoves;
   const inactive = position.active ^ 1;
   const inactiveScore = inactive === 0 ? position.whiteScore : position.blackScore;
   const windowTracking = winsNextTurnThreat !== 0 && inactiveScore + 3 >= TARGET_SCORE;
   const needWhite = TARGET_SCORE - position.whiteScore;
   const needBlack = TARGET_SCORE - position.blackScore;
-  let manaStepWin = 0;
-  let manaStepTurnsWhite = RACE_MAX_TURNS;
-  let manaStepTurnsBlack = RACE_MAX_TURNS;
   let tripTurnsWhite = RACE_MAX_TURNS;
   let tripTurnsBlack = RACE_MAX_TURNS;
-  const inactiveDrainer = inactive === 0 ? drainerWhite : drainerBlack;
-  let pickupNext = false;
-  if (windowTracking && inactiveDrainer >= 0) {
-    const cell = cells[inactiveDrainer] ?? 0;
-    pickupNext =
-      cellCooldown(cell) <= 1 && cellMana(cell) === 0 && cellConsumable(cell) === 0;
-  }
-  let pickupPoints = 0;
-  let pickupBestAdjacentOwn = false;
-  let manaMoveCount = 0;
   let carrierPoints = 0;
-  let steals = 0;
-  let activeAssists = 0;
-  let inactiveAssists = 0;
-
-  for (let slot = 0; slot < position.manaCount; slot += 1) {
-    const index = manaIndices[slot] ?? 0;
-    const cell = cells[index] ?? 0;
-    if (cellOccupancy(cell) !== OCC_MANA) continue;
-    const mana = cellMana(cell);
-    const distanceWhite = drainerReadyWhite
-      ? chebyshev(drainerWhite, index)
-      : UNREACHABLE_DISTANCE;
-    const distanceBlack = drainerReadyBlack
-      ? chebyshev(drainerBlack, index)
-      : UNREACHABLE_DISTANCE;
-    if (distanceWhite < nearestManaWhite) nearestManaWhite = distanceWhite;
-    if (distanceBlack < nearestManaBlack) nearestManaBlack = distanceBlack;
-    const scoreDistance = POOL_DISTANCE[index] ?? 0;
-    if (drainerReadyWhite) {
-      const pickupScoreDistance = distanceWhite + scoreDistance;
-      if (mana === MANA_WHITE && pickupScoreDistance < onePointPickupWhite) {
-        onePointPickupWhite = pickupScoreDistance;
-      } else if (mana !== MANA_WHITE && pickupScoreDistance < twoPointPickupWhite) {
-        twoPointPickupWhite = pickupScoreDistance;
-      }
-    }
-    if (drainerReadyBlack) {
-      const pickupScoreDistance = distanceBlack + scoreDistance;
-      if (mana === MANA_BLACK && pickupScoreDistance < onePointPickupBlack) {
-        onePointPickupBlack = pickupScoreDistance;
-      } else if (mana !== MANA_BLACK && pickupScoreDistance < twoPointPickupBlack) {
-        twoPointPickupBlack = pickupScoreDistance;
-      }
-    }
-    if (windowTracking) {
-      const canScore =
-        mana === inactive + 1 &&
-        scoreDistance === 1 &&
-        manaMoveAllowed(position, u8(NEAREST_POOL, index));
-      if (canScore) manaMoveCount += 1;
-      if (
-        pickupNext &&
-        chebyshev(inactiveDrainer, index) + scoreDistance <= MONS_MOVES_PER_TURN
-      ) {
-        const points = manaScoreValue(mana, inactive);
-        if (points > pickupPoints) {
-          pickupPoints = points;
-          pickupBestAdjacentOwn = canScore;
-        } else if (points === pickupPoints && !canScore) {
-          pickupBestAdjacentOwn = false;
-        }
-      }
-    }
-    let control = distanceBlack - distanceWhite;
-    if (control > 4) control = 4;
-    if (control < -4) control = -4;
-    if (weights.manaPointsAttraction !== 0) {
-      const attraction = tables.manaPointsAttraction;
-      if (drainerReadyWhite) {
-        value +=
-          attraction[manaScoreValue(mana, 0) * DISTANCE_TABLE_SIZE + distanceWhite] ??
-          0;
-      }
-      if (drainerReadyBlack) {
-        value -=
-          attraction[manaScoreValue(mana, 1) * DISTANCE_TABLE_SIZE + distanceBlack] ??
-          0;
-      }
-    }
-    if (mana === MANA_SUPER) {
-      value += weights.supermanaDrainerControl * control;
-    } else {
-      const ownerColor = mana - 1;
-      const ownerSign = ownerColor === 0 ? 1 : -1;
-      if (scoreDistance === 1 && ownerColor === inactive) steals |= 1 << slot;
-      if (scoreDistance === 2) {
-        if (ownerColor === inactive) inactiveAssists |= 1 << slot;
-        else activeAssists |= 1 << slot;
-      }
-      value +=
-        ownerSign *
-        (tables.manaToOwnerPool[
-          OWN_POOL_DISTANCE[ownerColor * BOARD_CELLS + index] ?? 0
-        ] ?? 0);
-      value += ownerSign * (tables.manaToNearestPool[scoreDistance] ?? 0);
-      value += weights.manaDrainerControl * control;
-      // One point from winning, with own mana already inside mana-step reach of a pool, is
-      // the one need-by-distance cell the additive form cannot price.
-      if (scoreDistance <= 2 && (ownerColor === 0 ? needWhite : needBlack) <= 1) {
-        manaStepWin |= ownerColor === 0 ? 1 : 2;
-      }
-      if (ownerColor === 0) {
-        if (scoreDistance < manaStepTurnsWhite) manaStepTurnsWhite = scoreDistance;
-      } else if (scoreDistance < manaStepTurnsBlack) {
-        manaStepTurnsBlack = scoreDistance;
-      }
-    }
-  }
-
+  const readyWhite = drainerReadyWhite ? drainerWhite : -1;
+  const readyBlack = drainerReadyBlack ? drainerBlack : -1;
+  const summary =
+    manaCache === undefined
+      ? summarizeMana(position, tables, readyWhite, readyBlack)
+      : manaCache.get(position, tables, readyWhite, readyBlack);
+  value += summary.value;
+  const {
+    nearestManaWhite,
+    nearestManaBlack,
+    onePointPickupWhite,
+    onePointPickupBlack,
+    twoPointPickupWhite,
+    twoPointPickupBlack,
+    manaStepTurnsWhite,
+    manaStepTurnsBlack,
+  } = summary;
+  const steals = inactive === 0 ? summary.adjacentWhite : summary.adjacentBlack;
+  const activeAssists = inactive === 0 ? summary.assistsBlack : summary.assistsWhite;
+  const inactiveAssists = inactive === 0 ? summary.assistsWhite : summary.assistsBlack;
   if (steals || activeAssists || inactiveAssists) {
     const points = spiritPoints(position, position.active, steals, activeAssists);
     const reply = spiritPoints(position, inactive, 0, inactiveAssists);
@@ -569,11 +470,8 @@ export function evaluateWithTables(
       ((points >> 1) * weights.spiritManaSteal +
         ((points & 1) - reply) * weights.spiritManaAssist);
   }
-  if (manaStepWin !== 0) {
-    value +=
-      weights.manaStepWinThreat *
-      (((manaStepWin & 1) === 0 ? 0 : 1) - ((manaStepWin & 2) === 0 ? 0 : 1));
-  }
+  if (manaStepTurnsWhite <= 2 && needWhite <= 1) value += weights.manaStepWinThreat;
+  if (manaStepTurnsBlack <= 2 && needBlack <= 1) value -= weights.manaStepWinThreat;
 
   for (let color = 0; color < COLOR_COUNT; color += 1) {
     const sign = color === 0 ? 1 : -1;
@@ -765,6 +663,40 @@ export function evaluateWithTables(
   }
 
   if (windowTracking) {
+    const inactiveDrainer = inactive === 0 ? drainerWhite : drainerBlack;
+    let pickupNext = false;
+    if (inactiveDrainer >= 0) {
+      const cell = cells[inactiveDrainer] ?? 0;
+      pickupNext =
+        cellCooldown(cell) <= 1 && cellMana(cell) === 0 && cellConsumable(cell) === 0;
+    }
+    let pickupPoints = 0;
+    let pickupBestAdjacentOwn = false;
+    let manaMoveCount = 0;
+    for (let slot = 0; slot < position.manaCount; slot += 1) {
+      const index = manaIndices[slot] ?? 0;
+      const cell = cells[index] ?? 0;
+      if (cellOccupancy(cell) !== OCC_MANA) continue;
+      const mana = cellMana(cell);
+      const scoreDistance = POOL_DISTANCE[index] ?? 0;
+      const canScore =
+        mana === inactive + 1 &&
+        scoreDistance === 1 &&
+        manaMoveAllowed(position, u8(NEAREST_POOL, index));
+      if (canScore) manaMoveCount += 1;
+      if (
+        pickupNext &&
+        chebyshev(inactiveDrainer, index) + scoreDistance <= MONS_MOVES_PER_TURN
+      ) {
+        const points = manaScoreValue(mana, inactive);
+        if (points > pickupPoints) {
+          pickupPoints = points;
+          pickupBestAdjacentOwn = canScore;
+        } else if (points === pickupPoints && !canScore) {
+          pickupBestAdjacentOwn = false;
+        }
+      }
+    }
     const inactiveSign = inactive === 0 ? 1 : -1;
     const manaMoveWindow = manaMoveCount > 0;
     const spareManaMove =

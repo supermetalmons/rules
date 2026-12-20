@@ -133,6 +133,8 @@ export type FastPosition = {
   readonly freeMana: FastArrayView;
   readonly manaIndices: FastArrayView;
   readonly manaCount: number;
+  readonly manaRevisions: object;
+  readonly manaRevision: number;
   readonly whiteScore: number;
   readonly blackScore: number;
   readonly active: number;
@@ -173,6 +175,8 @@ class MutableFastPosition implements FastPosition {
     PACKED_MANA_INDICES_OFFSET + PACKED_MANA_INDEX_CAPACITY,
   );
   public manaCount = 0;
+  public manaRevisions = { next: 1 };
+  public manaRevision = 1;
   public whiteScore = 0;
   public blackScore = 0;
   public active = 0;
@@ -192,6 +196,8 @@ class MutableFastPosition implements FastPosition {
     this.storage.set(source.storage);
     this.squares = source.squares;
     this.manaCount = source.manaCount;
+    this.manaRevisions = source.manaRevisions;
+    this.manaRevision = source.manaRevision;
     this.whiteScore = source.whiteScore;
     this.blackScore = source.blackScore;
     this.active = source.active;
@@ -224,13 +230,8 @@ class MutableFastPosition implements FastPosition {
       }
     }
 
-    const whiteScore = snapshot.whiteScore;
-    const blackScore = snapshot.blackScore;
-    const active = snapshot.active;
-    const monsMoves = snapshot.monsMoves;
-    const manaMoves = snapshot.manaMoves;
-    const actionsUsed = snapshot.actionsUsed;
-    const firstTurn = snapshot.firstTurn;
+    const { whiteScore, blackScore, active, monsMoves, manaMoves } = snapshot;
+    const { actionsUsed, firstTurn } = snapshot;
 
     this.cells.set(snapshot.cells);
     this.squares = squares;
@@ -251,6 +252,8 @@ class MutableFastPosition implements FastPosition {
     this.freeMana[1] = 0;
     this.manaIndices.fill(0);
     this.manaCount = 0;
+    this.manaRevisions = { next: 1 };
+    this.manaRevision = 1;
     let hashLo = 0;
     let hashHi = 0;
     for (let index = 0; index < BOARD_CELLS; index += 1) {
@@ -294,7 +297,13 @@ export function awakeAngelGuards(
   );
 }
 
+function markManaChange(position: MutableFastPosition): void {
+  if (position.manaRevisions.next >= 1 << 30) position.manaRevisions = { next: 0 };
+  position.manaRevision = ++position.manaRevisions.next;
+}
+
 function removeManaIndex(position: MutableFastPosition, index: number): void {
+  markManaChange(position);
   const count = position.manaCount;
   for (let slot = 0; slot < count; slot += 1) {
     if (i32(position.manaIndices, slot) !== index) continue;
@@ -309,6 +318,7 @@ function removeManaIndex(position: MutableFastPosition, index: number): void {
 }
 
 function insertManaIndex(position: MutableFastPosition, index: number): void {
+  markManaChange(position);
   const count = position.manaCount;
   if (count >= position.manaIndices.length) {
     throw new RangeError("fast mana index capacity exceeded");

@@ -17,8 +17,6 @@ import {
   FAST_MOVE_UNREPRESENTABLE,
   MOVE_MON,
   applyFastMove,
-  moveFrom,
-  moveTo,
   moveType,
   positionWinner,
   sameSquares,
@@ -32,7 +30,8 @@ import {
   type SearchLimits,
 } from "./search-tuning.js";
 import { MoveCache } from "./move-cache.js";
-import { orderMoves, selectBest } from "./ordering.js";
+import { ManaCache } from "./mana-evaluation.js";
+import { QUIET_TAIL, canDeferTail, orderingHint, orderMoves, recordCutoff, selectBest } from "./ordering.js";
 import {
   TranspositionTable,
   boundDepth,
@@ -75,6 +74,7 @@ export class FastSearcher {
   readonly #orderKeys: Int32Array[] = [];
   readonly #table = new TranspositionTable();
   readonly #moveCache = new MoveCache();
+  readonly #manaCache = new ManaCache();
   readonly #killers = new Int32Array(MAX_PLY * 2);
   readonly #history = new Int32Array(COLOR_COUNT * BOARD_CELLS * BOARD_CELLS);
   readonly #moveAtPly = new Int32Array(MAX_PLY + 1);
@@ -386,65 +386,68 @@ export class FastSearcher {
     const table = this.#table;
     const slot = table.lookup(keyLo, keyHi);
     let previous: number | undefined;
-    let ttMove = 0;
+    let hint = 0;
     if (slot !== undefined) {
       previous = table.boundAt(slot);
       if (canReuseBound(previous, depth, alpha, beta, this.#cacheFutilityUpper)) {
         if (isFutilityBound(previous)) this.#selectiveEpoch += 1;
         return boundScore(previous);
       }
-      ttMove = table.moveAt(slot);
+      hint = table.moveAt(slot);
     }
 
     const tuning = this.#tuning;
     const buffer = at(this.#moves, ply);
     const keys = at(this.#orderKeys, ply);
-    let count = this.#moveCache.generate(position, buffer, keys, rawLo, rawHi);
-    if (count === 0) return this.#staticScore(position, rawLo, rawHi);
-    count = orderMoves(
-      buffer,
-      keys,
-      count,
-      commutingMove,
-      ttMove,
-      i32(this.#killers, ply * 2),
-      i32(this.#killers, ply * 2 + 1),
-      this.#history,
-      position.active * BOARD_CELLS * BOARD_CELLS,
-    );
 
-    let moveLimit = count;
-    if (tuning.moveCountPruning && depth <= tuning.moveCountDepth) {
-      const allowed = tuning.moveCountBase + tuning.moveCountFactor * depth;
-      if (allowed < moveLimit) moveLimit = allowed;
-    }
+    const killerA = i32(this.#killers, ply * 2);
+    const killerB = i32(this.#killers, ply * 2 + 1);
+    const ttMove = hint & ~QUIET_TAIL;
+    const moveLimit =
+      tuning.moveCountPruning && depth <= tuning.moveCountDepth
+        ? tuning.moveCountBase + tuning.moveCountFactor * depth
+        : MAX_MOVES;
     const futilityEnabled = depth <= 2;
     if (futilityEnabled && !this.#beginWorkUnit()) return 0;
-    if (this.#isStopped()) return 0;
-    let futilityKnown = false;
-    let futile = false;
-    let futilityEnvelope = 0;
-    let usedFutilityPruning = false;
-
+    let envelope: number | undefined;
+    if (futilityEnabled && canDeferTail(position, hint, killerA, killerB)) {
+      envelope = this.#evaluateStatic(position, rawLo, rawHi) + tuning.futilityMargin * depth;
+    }
+    const skipTail = envelope !== undefined && envelope <= alphaInput;
+    let count = 1;
+    if (!skipTail) {
+      count = this.#moveCache.generate(position, buffer, keys, rawLo, rawHi);
+      if (count === 0)
+        return futilityEnabled
+          ? this.#evaluateStatic(position, rawLo, rawHi)
+          : this.#staticScore(position, rawLo, rawHi);
+      count = orderMoves(
+        buffer,
+        keys,
+        count,
+        commutingMove,
+        ttMove,
+        killerA,
+        killerB,
+        this.#history,
+        position.active * BOARD_CELLS * BOARD_CELLS,
+      );
+    }
+    let prunedAt: number | undefined;
     let bestScore = -INFINITY_SCORE;
     let bestMove = 0;
     const selectiveEpoch = this.#selectiveEpoch;
     for (let index = 0; index < count; index += 1) {
       if (index >= 2) selectBest(buffer, keys, index, count);
-      const move = i32(buffer, index);
-      const tactical = i32(keys, index) >= TACTICAL_THRESHOLD;
+
+      const move = skipTail ? ttMove : i32(buffer, index);
+      const tactical = skipTail || i32(keys, index) >= TACTICAL_THRESHOLD;
       if (!tactical && bestMove !== 0) {
-        let pruned = index >= moveLimit;
-        if (!pruned && futilityEnabled) {
-          if (!futilityKnown) {
-            futilityEnvelope = this.#evaluateStatic(position, rawLo, rawHi) + tuning.futilityMargin * depth;
-            futile = futilityEnvelope <= alphaInput;
-            futilityKnown = true;
-          }
-          pruned = futile;
-          if (futile) usedFutilityPruning = true;
+        if (index < moveLimit && futilityEnabled) {
+          envelope ??= this.#evaluateStatic(position, rawLo, rawHi) + tuning.futilityMargin * depth;
+          if (envelope <= alphaInput) prunedAt = envelope;
         }
-        if (pruned) {
+        if (index >= moveLimit || prunedAt !== undefined) {
           this.#selectiveEpoch += 1;
           break;
         }
@@ -472,12 +475,16 @@ export class FastSearcher {
       }
       if (score > alpha) alpha = score;
       if (alpha >= beta) {
-        this.#recordCutoff(position, move, ply, depth, tactical);
+        recordCutoff(this.#killers, this.#history, position, move, ply, depth, tactical);
         break;
       }
     }
 
     if (bestMove === 0) return this.#staticScore(position);
+    if (skipTail && alpha < beta) {
+      this.#selectiveEpoch += 1;
+      if (moveLimit > 1) prunedAt = envelope;
+    }
 
     if (previous === undefined || depth >= boundDepth(previous)) {
       const bound = transpositionBound(
@@ -487,9 +494,11 @@ export class FastSearcher {
         beta,
         this.#selectiveEpoch !== selectiveEpoch,
         this.#cacheFutilityUpper,
-        usedFutilityPruning ? futilityEnvelope : undefined,
+        prunedAt,
       );
-      if (bound !== undefined) table.store(keyLo, keyHi, bound, bestMove);
+      if (bound !== undefined) {
+        table.store(keyLo, keyHi, bound, skipTail ? hint : orderingHint(bestMove, buffer, keys, count));
+      }
     }
     return bestScore;
   }
@@ -558,7 +567,7 @@ export class FastSearcher {
     ) {
       value = i32(cache, slot + 3) / 2;
     } else {
-      value = evaluateWithTables(position, this.#tables, this.#windowThreat);
+      value = evaluateWithTables(position, this.#tables, this.#windowThreat, this.#manaCache);
       if (value > MAX_NONTERMINAL_SCORE) value = MAX_NONTERMINAL_SCORE;
       else if (value < -MAX_NONTERMINAL_SCORE) value = -MAX_NONTERMINAL_SCORE;
       cache[slot] = keyLo;
@@ -572,18 +581,5 @@ export class FastSearcher {
   #staticScore(position: FastPosition, precomputedKeyLo?: number, precomputedKeyHi?: number): number {
     if (!this.#beginWorkUnit()) return 0;
     return this.#evaluateStatic(position, precomputedKeyLo, precomputedKeyHi);
-  }
-
-  #recordCutoff(position: FastPosition, move: number, ply: number, depth: number, tactical: boolean): void {
-    if (tactical) return;
-    const killerIndex = ply * 2;
-    if (i32(this.#killers, killerIndex) !== move) {
-      this.#killers[killerIndex + 1] = i32(this.#killers, killerIndex);
-      this.#killers[killerIndex] = move;
-    }
-    const historyIndex =
-      position.active * BOARD_CELLS * BOARD_CELLS + moveFrom(move) * BOARD_CELLS + moveTo(move);
-    const updated = i32(this.#history, historyIndex) + depth * depth;
-    this.#history[historyIndex] = updated > 1 << 20 ? 1 << 20 : updated;
   }
 }
