@@ -235,28 +235,33 @@ describe("packed automove suggestion", () => {
     }
   });
 
-  it("uses the deterministic fallback when transposition allocation fails", () => {
-    const game = new MonsGame(true, GameVariant.Classic);
-    const expected = inputArrayFen(deterministicLegalFallbackInputs(game));
-    const NativeInt32Array = globalThis.Int32Array;
-    const capacity = 1 << 20;
-    let failedAllocations = 0;
-    const FailingInt32Array = function (value: unknown): Int32Array {
-      if (value === capacity) {
-        failedAllocations += 1;
-        throw new RangeError("synthetic transposition allocation");
+  it.each([
+    ["transposition", 4 * (1 << 20)],
+    ["move cache", 4096 * 100],
+  ] as const)(
+    "uses the deterministic fallback when %s allocation fails",
+    (_, capacity) => {
+      const game = new MonsGame(true, GameVariant.Classic);
+      const expected = inputArrayFen(deterministicLegalFallbackInputs(game));
+      const NativeInt32Array = globalThis.Int32Array;
+      let failedAllocations = 0;
+      const FailingInt32Array = function (value: unknown): Int32Array {
+        if (value === capacity) {
+          failedAllocations += 1;
+          throw new RangeError("synthetic workspace allocation");
+        }
+        return Reflect.construct(NativeInt32Array, [value]) as Int32Array;
+      } as unknown as Int32ArrayConstructor;
+      vi.stubGlobal("WeakRef", undefined);
+      vi.stubGlobal("Int32Array", FailingInt32Array);
+      try {
+        expect(suggestMove(game, "fast", () => 0).inputFen).toBe(expected);
+        expect(failedAllocations).toBe(1);
+      } finally {
+        vi.unstubAllGlobals();
       }
-      return Reflect.construct(NativeInt32Array, [value]) as Int32Array;
-    } as unknown as Int32ArrayConstructor;
-    vi.stubGlobal("WeakRef", undefined);
-    vi.stubGlobal("Int32Array", FailingInt32Array);
-    try {
-      expect(suggestMove(game, "fast", () => 0).inputFen).toBe(expected);
-      expect(failedAllocations).toBe(1);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
+    },
+  );
 
   it("does not hide non-allocation search failures", () => {
     const failure = new RangeError("synthetic search invariant");

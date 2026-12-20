@@ -31,23 +31,26 @@ import {
   type NormalizedSearchTuning,
   type SearchLimits,
 } from "./search-tuning.js";
-import { TranspositionTable, scalarIndex, stateKeyLo, stateKeyHi } from "./transposition.js";
+import { MoveCache } from "./move-cache.js";
+import { orderMoves, selectBest } from "./ordering.js";
+import {
+  TranspositionTable,
+  boundDepth,
+  boundScore,
+  canReuseBound,
+  isFutilityBound,
+  scalarIndex,
+  stateKeyLo,
+  stateKeyHi,
+  transpositionBound,
+} from "./transposition.js";
 
 const EVAL_CACHE_BITS = 16;
 const EVAL_CACHE_ENTRIES = 1 << EVAL_CACHE_BITS;
 const EVAL_CACHE_MASK = EVAL_CACHE_ENTRIES - 1;
 const EVAL_CACHE_EPOCH_LIMIT = 1 << 30;
-const FLAG_EXACT = 0;
-const FLAG_LOWER = 1;
-const FLAG_UPPER = 2;
-const FLAG_MOVE_ONLY = 3;
-const FUTILITY_UPPER_TAG = 1 << 30;
-const TABLE_GENERATION_MASK = 0x3f_ffff;
 const TIMEOUT_CHECK_MASK = 2_047;
 const FINISH_NODE_LIMIT = 512;
-const KEY_TT = 1 << 28;
-const KEY_KILLER_A = 1 << 24;
-const KEY_KILLER_B = 1 << 23;
 const INFINITY_SCORE = WIN_VALUE * 2;
 const NO_TIMEOUT = (): boolean => false;
 type SearchOutcome = {
@@ -66,158 +69,12 @@ type RootSearchOutcome = {
   readonly provenWin?: boolean;
 };
 
-export function orderMoves(
-  buffer: Int32Array,
-  keys: Int32Array,
-  count: number,
-  commutingMove: number,
-  ttMove: number,
-  killerA: number,
-  killerB: number,
-  history: Int32Array,
-  historyBase: number,
-): number {
-  if (commutingMove === 0) {
-    let bestSlot = 0;
-    let bestKey = -2147483648;
-    let secondSlot = 1;
-    let secondKey = -2147483648;
-    let firstKey = -2147483648;
-    let tailSlot = 1;
-    let tailKey = -2147483648;
-    for (let index = 0; index < count; index += 1) {
-      const move = i32(buffer, index);
-      let key = i32(keys, index);
-      if (move === ttMove) key += KEY_TT;
-      else if (move === killerA) key += KEY_KILLER_A;
-      else if (move === killerB) key += KEY_KILLER_B;
-      else {
-        const historyScore = i32(history, historyBase + moveFrom(move) * BOARD_CELLS + moveTo(move));
-        key += historyScore > 8191 ? 8191 : historyScore;
-      }
-      keys[index] = key;
-      const finalKey = i32(keys, index);
-      if (index === 0) {
-        firstKey = finalKey;
-        bestKey = finalKey;
-        continue;
-      }
-      if (finalKey > bestKey) {
-        bestKey = finalKey;
-        bestSlot = index;
-        if (tailKey >= firstKey) {
-          secondKey = tailKey;
-          secondSlot = tailSlot;
-        } else {
-          secondKey = firstKey;
-          secondSlot = index;
-        }
-      } else if (index === 1 || finalKey > secondKey) {
-        secondKey = finalKey;
-        secondSlot = index;
-      }
-      if (index === 1 || finalKey > tailKey) {
-        tailKey = finalKey;
-        tailSlot = index;
-      }
-    }
-    if (bestSlot !== 0) {
-      const move = i32(buffer, 0);
-      buffer[0] = i32(buffer, bestSlot);
-      buffer[bestSlot] = move;
-      keys[bestSlot] = i32(keys, 0);
-      keys[0] = bestKey;
-    }
-    if (count > 1 && secondSlot !== 1) {
-      const move = i32(buffer, 1);
-      buffer[1] = i32(buffer, secondSlot);
-      buffer[secondSlot] = move;
-      keys[secondSlot] = i32(keys, 1);
-      keys[1] = secondKey;
-    }
-    return count;
-  }
-
-  const previousFrom = moveFrom(commutingMove);
-  const previousTo = moveTo(commutingMove);
-  let write = 0;
-  let bestSlot = 0;
-  let bestKey = -2147483648;
-  let secondSlot = 1;
-  let secondKey = -2147483648;
-  let firstKey = -2147483648;
-  let tailSlot = 1;
-  let tailKey = -2147483648;
-  for (let read = 0; read < count; read += 1) {
-    const move = i32(buffer, read);
-    if (moveType(move) === MOVE_MON && move < commutingMove) {
-      const from = moveFrom(move);
-      const to = moveTo(move);
-      if (from !== previousFrom && from !== previousTo && to !== previousFrom && to !== previousTo) {
-        continue;
-      }
-    }
-    let key = i32(keys, read);
-    if (move === ttMove) key += KEY_TT;
-    else if (move === killerA) key += KEY_KILLER_A;
-    else if (move === killerB) key += KEY_KILLER_B;
-    else {
-      const historyScore = i32(history, historyBase + moveFrom(move) * BOARD_CELLS + moveTo(move));
-      key += historyScore > 8191 ? 8191 : historyScore;
-    }
-    if (write !== read) buffer[write] = move;
-    keys[write] = key;
-    const finalKey = i32(keys, write);
-    if (write === 0) {
-      firstKey = finalKey;
-      bestKey = finalKey;
-    } else {
-      if (finalKey > bestKey) {
-        bestKey = finalKey;
-        bestSlot = write;
-        if (tailKey >= firstKey) {
-          secondKey = tailKey;
-          secondSlot = tailSlot;
-        } else {
-          secondKey = firstKey;
-          secondSlot = write;
-        }
-      } else if (write === 1 || finalKey > secondKey) {
-        secondKey = finalKey;
-        secondSlot = write;
-      }
-      if (write === 1 || finalKey > tailKey) {
-        tailKey = finalKey;
-        tailSlot = write;
-      }
-    }
-    write += 1;
-  }
-  if (write === 0) {
-    return orderMoves(buffer, keys, count, 0, ttMove, killerA, killerB, history, historyBase);
-  }
-  if (bestSlot !== 0) {
-    const move = i32(buffer, 0);
-    buffer[0] = i32(buffer, bestSlot);
-    buffer[bestSlot] = move;
-    keys[bestSlot] = i32(keys, 0);
-    keys[0] = bestKey;
-  }
-  if (write > 1 && secondSlot !== 1) {
-    const move = i32(buffer, 1);
-    buffer[1] = i32(buffer, secondSlot);
-    buffer[secondSlot] = move;
-    keys[secondSlot] = i32(keys, 1);
-    keys[1] = secondKey;
-  }
-  return write;
-}
-
 export class FastSearcher {
   readonly #positions: FastPosition[] = [];
   readonly #moves: Int32Array[] = [];
   readonly #orderKeys: Int32Array[] = [];
-  readonly #table: TranspositionTable;
+  readonly #table = new TranspositionTable();
+  readonly #moveCache = new MoveCache();
   readonly #killers = new Int32Array(MAX_PLY * 2);
   readonly #history = new Int32Array(COLOR_COUNT * BOARD_CELLS * BOARD_CELLS);
   readonly #moveAtPly = new Int32Array(MAX_PLY + 1);
@@ -239,7 +96,6 @@ export class FastSearcher {
   #checkTimeout: () => boolean = NO_TIMEOUT;
 
   public constructor() {
-    this.#table = new TranspositionTable();
     for (let ply = 0; ply <= MAX_PLY; ply += 1) {
       this.#positions.push(new FastPosition());
       this.#moves.push(new Int32Array(MAX_MOVES));
@@ -298,7 +154,7 @@ export class FastSearcher {
     this.#nodeLimit = maxNodes;
     this.#stopped = false;
     this.#checkTimeout = checkTimeout;
-    this.#table.deactivate();
+    this.#moveCache.beginSearch();
     try {
       this.#killers.fill(0);
       this.#history.fill(0);
@@ -312,7 +168,6 @@ export class FastSearcher {
             this.#stopped = true;
             break;
           }
-          this.#advanceTableGeneration();
         }
         if (depth === 3) {
           // Each pass needs at least the same allowance when its continuation becomes the next root.
@@ -387,18 +242,12 @@ export class FastSearcher {
         supported: !this.#unsupported,
       };
     } finally {
-      this.#table.deactivate();
       this.#tables = DEFAULT_EVAL_TABLES;
       this.#cacheFutilityUpper = false;
       this.#tuning = DEFAULT_TUNING;
       this.#windowThreat = 0;
       this.#checkTimeout = NO_TIMEOUT;
     }
-  }
-
-  #advanceTableGeneration(): void {
-    this.#table.generation += 1;
-    if (this.#table.generation > TABLE_GENERATION_MASK) this.#table.clear();
   }
 
   #searchRoot(
@@ -437,7 +286,7 @@ export class FastSearcher {
     let bestSelective = false;
     let bestVerifiedChallenger = false;
     for (let index = 0; index < count; index += 1) {
-      if (index >= 2) this.#selectBest(buffer, rootKeys, index, count);
+      if (index >= 2) selectBest(buffer, rootKeys, index, count);
       const move = i32(buffer, index);
       const turnEpoch = this.#turnEpoch;
       const winner = this.#prepareChild(position, move, 0);
@@ -530,47 +379,28 @@ export class FastSearcher {
     let alpha = alphaInput;
     const commutingMove = this.#commutingMonMoveContext(position, ply);
     const scalar = scalarIndex(position);
-    const keyLo = stateKeyLo(position, scalar, commutingMove);
-    const keyHi = stateKeyHi(position, scalar, commutingMove);
+    const rawLo = stateKeyLo(position, scalar);
+    const rawHi = stateKeyHi(position, scalar);
+    const keyLo = rawLo ^ Math.imul(commutingMove, 0x27d4eb2d);
+    const keyHi = rawHi ^ Math.imul(commutingMove, 0x165667b1);
     const table = this.#table;
-    const slot = (keyLo ^ (keyHi * 3)) & table.mask;
+    const slot = table.lookup(keyLo, keyHi);
+    let previous: number | undefined;
     let ttMove = 0;
-    const slotInfo = i32(table.info, slot);
-    const slotMatches =
-      i32(table.keyLo, slot) === keyLo &&
-      i32(table.keyHi, slot) === keyHi &&
-      ((slotInfo >>> 8) & TABLE_GENERATION_MASK) === table.generation;
-    if (slotMatches) {
-      ttMove = i32(table.move, slot);
-      const storedDepth = (slotInfo >> 2) & 63;
-      if (storedDepth >= depth) {
-        const score = i32(table.score, slot) / 2;
-        const flag = slotInfo & 3;
-        if ((slotInfo & FUTILITY_UPPER_TAG) !== 0) {
-          if (this.#cacheFutilityUpper && storedDepth === depth && flag === FLAG_UPPER && score <= alpha) {
-            this.#selectiveEpoch += 1;
-            return score;
-          }
-        } else if (
-          flag === FLAG_EXACT ||
-          (flag === FLAG_LOWER && score >= beta) ||
-          (flag === FLAG_UPPER && score <= alpha)
-        ) {
-          return score;
-        }
+    if (slot !== undefined) {
+      previous = table.boundAt(slot);
+      if (canReuseBound(previous, depth, alpha, beta, this.#cacheFutilityUpper)) {
+        if (isFutilityBound(previous)) this.#selectiveEpoch += 1;
+        return boundScore(previous);
       }
+      ttMove = table.moveAt(slot);
     }
 
     const tuning = this.#tuning;
     const buffer = at(this.#moves, ply);
-    let count = generateMoves(position, buffer, at(this.#orderKeys, ply));
-    if (count === 0)
-      return this.#staticScore(
-        position,
-        keyLo ^ Math.imul(commutingMove, 0x27d4eb2d),
-        keyHi ^ Math.imul(commutingMove, 0x165667b1),
-      );
     const keys = at(this.#orderKeys, ply);
+    let count = this.#moveCache.generate(position, buffer, keys, rawLo, rawHi);
+    if (count === 0) return this.#staticScore(position, rawLo, rawHi);
     count = orderMoves(
       buffer,
       keys,
@@ -600,20 +430,14 @@ export class FastSearcher {
     let bestMove = 0;
     const selectiveEpoch = this.#selectiveEpoch;
     for (let index = 0; index < count; index += 1) {
-      if (index >= 2) this.#selectBest(buffer, keys, index, count);
+      if (index >= 2) selectBest(buffer, keys, index, count);
       const move = i32(buffer, index);
       const tactical = i32(keys, index) >= TACTICAL_THRESHOLD;
       if (!tactical && bestMove !== 0) {
         let pruned = index >= moveLimit;
         if (!pruned && futilityEnabled) {
           if (!futilityKnown) {
-            futilityEnvelope =
-              this.#evaluateStatic(
-                position,
-                keyLo ^ Math.imul(commutingMove, 0x27d4eb2d),
-                keyHi ^ Math.imul(commutingMove, 0x165667b1),
-              ) +
-              tuning.futilityMargin * depth;
+            futilityEnvelope = this.#evaluateStatic(position, rawLo, rawHi) + tuning.futilityMargin * depth;
             futile = futilityEnvelope <= alphaInput;
             futilityKnown = true;
           }
@@ -655,34 +479,17 @@ export class FastSearcher {
 
     if (bestMove === 0) return this.#staticScore(position);
 
-    const subtreeSelective = this.#selectiveEpoch !== selectiveEpoch;
-    let flag = subtreeSelective
-      ? FLAG_MOVE_ONLY
-      : bestScore >= beta
-        ? FLAG_LOWER
-        : bestScore <= alphaInput
-          ? FLAG_UPPER
-          : FLAG_EXACT;
-    let storedScore = bestScore;
-    let futilityTag = 0;
-    if (this.#cacheFutilityUpper && usedFutilityPruning && bestScore <= alphaInput) {
-      const upper = bestScore > futilityEnvelope ? bestScore : futilityEnvelope;
-      if (upper < WIN_VALUE - MAX_PLY && upper > -WIN_VALUE + MAX_PLY) {
-        flag = FLAG_UPPER;
-        storedScore = upper;
-        futilityTag = FUTILITY_UPPER_TAG;
-      }
-    }
-    const entryDepth = depth;
-    if (storedScore < WIN_VALUE - MAX_PLY && storedScore > -WIN_VALUE + MAX_PLY) {
-      const storedDepth = (slotInfo >> 2) & 63;
-      if (!slotMatches || entryDepth >= storedDepth) {
-        table.keyLo[slot] = keyLo;
-        table.keyHi[slot] = keyHi;
-        table.score[slot] = storedScore * 2;
-        table.info[slot] = futilityTag | (table.generation << 8) | (entryDepth << 2) | flag;
-        table.move[slot] = bestMove;
-      }
+    if (previous === undefined || depth >= boundDepth(previous)) {
+      const bound = transpositionBound(
+        depth,
+        bestScore,
+        alphaInput,
+        beta,
+        this.#selectiveEpoch !== selectiveEpoch,
+        this.#cacheFutilityUpper,
+        usedFutilityPruning ? futilityEnvelope : undefined,
+      );
+      if (bound !== undefined) table.store(keyLo, keyHi, bound, bestMove);
     }
     return bestScore;
   }
@@ -704,7 +511,7 @@ export class FastSearcher {
     const count = generateFinishes(position, moves, keys, monLimit);
     for (let i = 0; i < count; i += 1) {
       if (this.#nodes >= limit || !this.#beginWorkUnit()) break;
-      this.#selectBest(moves, keys, i, count);
+      selectBest(moves, keys, i, count);
       const winner = this.#prepareChild(position, i32(moves, i), ply);
       if (winner === position.active) return ply + 1;
       if (this.#isStopped()) return 0;
@@ -778,23 +585,5 @@ export class FastSearcher {
       position.active * BOARD_CELLS * BOARD_CELLS + moveFrom(move) * BOARD_CELLS + moveTo(move);
     const updated = i32(this.#history, historyIndex) + depth * depth;
     this.#history[historyIndex] = updated > 1 << 20 ? 1 << 20 : updated;
-  }
-
-  #selectBest(buffer: Int32Array, keys: Int32Array, index: number, count: number): void {
-    let bestSlot = index;
-    let bestKey = i32(keys, index);
-    for (let slot = index + 1; slot < count; slot += 1) {
-      const key = i32(keys, slot);
-      if (key > bestKey) {
-        bestKey = key;
-        bestSlot = slot;
-      }
-    }
-    if (bestSlot === index) return;
-    const move = i32(buffer, index);
-    buffer[index] = i32(buffer, bestSlot);
-    buffer[bestSlot] = move;
-    keys[bestSlot] = i32(keys, index);
-    keys[index] = bestKey;
   }
 }

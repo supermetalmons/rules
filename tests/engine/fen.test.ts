@@ -1,9 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { ALL_GAME_VARIANTS, GameVariant } from "../../src/engine/board/config.js";
+import { BOARD_CELLS, BOARD_SIZE } from "../../src/engine/board/geometry.js";
+import { MutableBoard } from "../../src/engine/board/storage.js";
 import { Color, Modifier, MonKind } from "../../src/engine/model/domain.js";
-import { monFen } from "../../src/engine/codec/domain-item.js";
-import { gameFen, parseGameFen } from "../../src/engine/codec/game-board.js";
+import { itemFen, monFen, parseItemFenAt } from "../../src/engine/codec/domain-item.js";
+import { boardFen, gameFen, parseGameFen } from "../../src/engine/codec/game-board.js";
 import {
   inputArrayFen,
   inputFen,
@@ -14,6 +16,54 @@ import { eventArrayFen, outputFen } from "../../src/engine/codec/output-event.js
 import { MonsGame } from "../../src/engine/game/mons-game.js";
 
 describe("strict FEN codecs", () => {
+  it("shares every immutable item token across board parses", () => {
+    const tokens = Array.from("MmUPBQ", (content) => `xx${content}`);
+    for (const mon of "EeDdAaSsYy") {
+      for (const cooldown of "012") {
+        for (const content of "xMmUPBQ") tokens.push(mon + cooldown + content);
+      }
+    }
+    for (const token of tokens) {
+      const item = parseItemFenAt(token, 0);
+      if (item === undefined) throw new Error(`invalid item ${token}`);
+      expect(itemFen(item)).toBe(token);
+      expect(parseItemFenAt(`/${token}/`, 1)).toBe(item);
+      expect(Object.isFrozen(item)).toBe(true);
+      if ("mon" in item) expect(Object.isFrozen(item.mon)).toBe(true);
+      if ("mana" in item) expect(Object.isFrozen(item.mana)).toBe(true);
+    }
+    for (const invalid of ["E0", "xxx", "E\u0130x", "x\u0878M", "xx\u084d"]) {
+      expect(parseItemFenAt(invalid, 0)).toBeUndefined();
+    }
+  });
+
+  it("re-encodes only changed rows across live views and isolates forks", () => {
+    const board = new MutableBoard();
+    const view = board.readonlyView();
+    const reads = vi.spyOn(view, "itemAtIndex");
+    const original = boardFen(view);
+    expect(reads).toHaveBeenCalledTimes(BOARD_CELLS);
+    const fork = view.fork();
+    const from = { i: 10, j: 5 };
+    const to = { i: 9, j: 4 };
+    const item = view.get(from);
+    if (item === undefined) throw new Error("expected an opening mon");
+
+    reads.mockClear();
+    expect(boardFen(view)).toBe(original);
+    expect(reads).not.toHaveBeenCalled();
+    board.delete(from);
+    board.set(to, item);
+    const updated = boardFen(view);
+    expect(reads).toHaveBeenCalledTimes(2 * BOARD_SIZE);
+    expect(updated).not.toBe(original);
+    expect(updated).toBe(boardFen(board.fork()));
+    expect(boardFen(fork)).toBe(original);
+    fork.delete(from);
+    expect(boardFen(fork)).not.toBe(updated);
+    expect(boardFen(board)).toBe(updated);
+  });
+
   it("accepts only complete items with gameplay-valid mon cooldowns", () => {
     const canonical = new MonsGame(false, GameVariant.Classic).fen();
     const cooldownTwo = canonical.replace("E0x", "E2x");

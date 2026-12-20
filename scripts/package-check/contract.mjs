@@ -9,6 +9,8 @@ import {
   packageEntry,
   packageName,
   publishedDistFiles,
+  rulesEntry,
+  rulesTypesEntry,
   typesEntry,
 } from "./config.mjs";
 import { listFiles, readJson } from "./support.mjs";
@@ -29,6 +31,10 @@ export function assertPackageContract(packageRoot) {
         types: typesEntry,
         import: packageEntry,
       },
+      "./rules": {
+        types: rulesTypesEntry,
+        import: rulesEntry,
+      },
     },
     "package must expose only its ESM and declaration entries",
   );
@@ -45,18 +51,13 @@ export function assertPackageContract(packageRoot) {
 
   const distRoot = path.join(packageRoot, "dist");
   const distFiles = listFiles(distRoot);
-  assert(distFiles.includes("mons-rules.js"), "runtime bundle is missing");
-  assert(
-    distFiles.includes("entrypoints/mons-rules.d.ts"),
-    "generated declaration entry is missing",
-  );
   for (const filePath of publishedDistFiles) {
     assert(distFiles.includes(filePath), `published artifact is missing: ${filePath}`);
   }
   assert(
     distFiles.every(
       (filePath) =>
-        filePath === "mons-rules.js" ||
+        publishedDistFiles.includes(filePath) ||
         (filePath.endsWith(".d.ts") && !filePath.endsWith(".d.ts.map")),
     ),
     `dist contains an unexpected file: ${JSON.stringify(distFiles)}`,
@@ -66,38 +67,9 @@ export function assertPackageContract(packageRoot) {
     .filter((filePath) => filePath.endsWith(".d.ts"))
     .map((filePath) => fs.readFileSync(path.join(distRoot, filePath), "utf8"))
     .join("\n");
-  const entryDeclarationText = fs.readFileSync(
-    path.join(distRoot, "entrypoints/mons-rules.d.ts"),
-    "utf8",
-  );
-  const entryDeclaration = ts.createSourceFile(
-    "mons-rules.d.ts",
-    entryDeclarationText,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TS,
-  );
-  const actualTypeExports = entryDeclaration.statements
-    .flatMap((statement) => {
-      assert(
-        ts.isExportDeclaration(statement),
-        "package entry declaration must contain only re-exports",
-      );
-      assert(
-        statement.exportClause !== undefined &&
-          ts.isNamedExports(statement.exportClause),
-        "package entry declaration must use named exports",
-      );
-      return statement.exportClause.elements
-        .filter((element) => statement.isTypeOnly || element.isTypeOnly)
-        .map((element) => element.name.text);
-    })
-    .sort();
-  assert.deepEqual(
-    actualTypeExports,
-    expectedTypeExports,
-    "package type exports changed",
-  );
+  for (const entry of [typesEntry, rulesTypesEntry]) {
+    assertTypeExports(packageRoot, entry);
+  }
   for (const [label, pattern] of [
     ["model façade", /\bMonsGameModel\b/u],
     ["numeric model kind", /\b[A-Za-z]+ModelKind\b/u],
@@ -122,4 +94,36 @@ export function assertPackageContract(packageRoot) {
     ...publishedDistFiles.map((filePath) => `dist/${filePath}`),
   ].sort();
   return { expectedFiles, manifest };
+}
+
+function assertTypeExports(packageRoot, entry) {
+  const entryDeclarationText = fs.readFileSync(path.join(packageRoot, entry), "utf8");
+  const entryDeclaration = ts.createSourceFile(
+    entry,
+    entryDeclarationText,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  const actualTypeExports = entryDeclaration.statements
+    .flatMap((statement) => {
+      assert(
+        ts.isExportDeclaration(statement),
+        "package entry declaration must contain only re-exports",
+      );
+      assert(
+        statement.exportClause !== undefined &&
+          ts.isNamedExports(statement.exportClause),
+        "package entry declaration must use named exports",
+      );
+      return statement.exportClause.elements
+        .filter((element) => statement.isTypeOnly || element.isTypeOnly)
+        .map((element) => element.name.text);
+    })
+    .sort();
+  assert.deepEqual(
+    actualTypeExports,
+    expectedTypeExports[entry],
+    `${entry} type exports changed`,
+  );
 }

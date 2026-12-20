@@ -180,6 +180,12 @@ export class MonsGame {
     return game;
   }
 
+  public static simulationFromFen(fen: string): MonsGame | undefined {
+    const game = MonsGame.fromFen(fen);
+    if (game !== undefined) game.#history = game.#history.fork();
+    return game;
+  }
+
   public fen(): string {
     return gameFen(this);
   }

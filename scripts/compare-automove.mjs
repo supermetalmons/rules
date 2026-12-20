@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 
@@ -26,13 +27,16 @@ assert(Number.isSafeInteger(pairs) && pairs > 0);
 assert(Number.isSafeInteger(workers) && workers > 0 && workers <= pairs);
 
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const dataUrl = (bytes) => `data:text/javascript;base64,${bytes.toString("base64")}`;
 
 function snapshot(file) {
-  const bytes = readFileSync(file);
-  return {
-    hash: sha256(bytes),
-    url: `data:text/javascript;base64,${bytes.toString("base64")}`,
-  };
+  let bytes = readFileSync(file);
+  const source = bytes.toString("utf8");
+  if (/^\s*import\s*\{[^}]*\}\s*from\s*["']\.\/rules-core\.js["']/u.test(source)) {
+    const core = readFileSync(join(dirname(file), "rules-core.js"));
+    bytes = Buffer.from(source.replace("./rules-core.js", dataUrl(core)));
+  }
+  return { hash: sha256(bytes), url: dataUrl(bytes) };
 }
 
 function starts(Game) {

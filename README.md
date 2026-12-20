@@ -37,6 +37,19 @@ const restored = Game.fromFen(game.toFen());
 only complete legal moves. `toFen` serializes canonical game state and
 `Game.fromFen` restores it.
 
+For clients that only play, validate, or replay moves, use the smaller
+rules-only entry point. It omits `Game.suggestMove` and the automove search
+engine.
+
+```ts
+import { Game, resolveMatch } from "mons-rules/rules";
+```
+
+Both entry points share the same rules engine. In TypeScript, use
+`import type { RulesGame } from "mons-rules"` for functions that accept
+either game class. If you copy built files directly, keep `rules-core.js`
+beside the entry file.
+
 Fast, Normal, and Pro automove search is cooperatively time-bounded. Exact
 moves can vary with runtime timing, but returned suggestions are complete,
 legal, and do not mutate the source game.

@@ -73,20 +73,45 @@ export async function assertPackageConsumer({
       resolveMatch,
     } from ${JSON.stringify(packageName)};
     import * as api from ${JSON.stringify(packageName)};
+    import * as rules from ${JSON.stringify(packageName + "/rules")};
 
     assert.deepEqual(Object.keys(api).sort(), ${JSON.stringify(expectedRuntimeExports)});
+    assert.deepEqual(Object.keys(rules).sort(), Object.keys(api).sort());
     assert.equal(Game.name, "Game");
+    assert.equal(rules.Game.name, "Game");
     assert.equal(resolveMatch.name, "resolveMatch");
     assert.equal(Color.White, "white");
     assert.equal(GameVariant.Classic, "Classic");
 
     const game = new Game({ variant: GameVariant.Classic });
+    assert(game instanceof rules.Game, "the default Game must extend the installed rules Game");
+    assert.equal(api.GameVariant, rules.GameVariant);
+    assert.equal(api.resolveMatch, rules.resolveMatch);
     const openingFen = game.toFen();
     const output = game.playFen("l10,5;l9,4");
     assert.equal(output.kind, "complete");
     assert(output.events.length > 0, "representative move emitted no events");
     assert.notEqual(game.toFen(), openingFen, "representative move did not update the game");
     assert.equal(Game.fromFen(game.toFen())?.toFen(), game.toFen());
+    const replay = new rules.Game();
+    assert(!(replay instanceof Game));
+    assert.equal("suggestMove" in replay, false);
+    assert.equal(game.isLaterThan(replay), true);
+    assert.equal(replay.isLaterThan(game), false);
+    assert.deepEqual(replay.playFen(output.inputFen), output);
+    assert.equal(replay.toFen(), game.toFen());
+    for (const current of [game, replay]) {
+      const Class = current.constructor;
+      const restored = Class.fromFen(current.toFen());
+      const previous = current.previousTurn(current.takebackFens);
+      assert(restored instanceof Class);
+      assert(previous instanceof Class);
+      assert(restored instanceof rules.Game);
+      assert(previous instanceof rules.Game);
+      assert.equal(previous.toFen(), openingFen);
+      assert.equal("suggestMove" in restored, Class === Game);
+      assert.equal("suggestMove" in previous, Class === Game);
+    }
     assert.deepEqual(
       resolveMatch({
         white: { fen: openingFen, moves: [] },
@@ -128,8 +153,17 @@ export async function assertPackageConsumer({
         type Position,
         type Square,
       } from ${JSON.stringify(packageName)};
+      import {
+        Game as RulesGame,
+        type Input as RulesInput,
+        resolveMatch as resolveRulesMatch,
+      } from ${JSON.stringify(packageName + "/rules")};
 
       const game: Game = new Game({ variant: GameVariant.Classic });
+      function fenOf(value: RulesGame | string): string {
+        return value instanceof RulesGame ? value.toFen() : value.trim();
+      }
+      fenOf(game);
       const color: PlayerColor = game.activeColor;
       const position: Position = { row: 10, column: 5 };
       const inputs: Input[] = [
@@ -154,7 +188,19 @@ export async function assertPackageConsumer({
         black: { fen: game.toFen(), moves: [] },
       };
       resolveMatch(submission);
+      resolveRulesMatch(submission);
       game.suggestMove("pro");
+      Game.fromFen(game.toFen())?.suggestMove("fast");
+      game.previousTurn([])?.suggestMove("normal");
+      const rulesInputs: readonly RulesInput[] = inputs;
+      const replay: RulesGame = new RulesGame({ variant: GameVariant.Classic });
+      const replayResolution: InputResolution = replay.preview(rulesInputs);
+      replay.play(rulesInputs);
+      replay.isLaterThan(game);
+      game.isLaterThan(replay);
+      const noSearch: "suggestMove" extends keyof RulesGame ? never : true = true;
+      void replayResolution;
+      void noSearch;
       game.canTakeback(Color.White);
       void color;
       void result;
@@ -168,31 +214,43 @@ export async function assertPackageConsumer({
     `,
     );
     fs.writeFileSync(
-      path.join(consumerDirectory, "tsconfig.json"),
-      `${JSON.stringify(
-        {
-          compilerOptions: {
-            lib: ["ES2020", "DOM"],
-            module: "NodeNext",
-            moduleResolution: "NodeNext",
-            noEmit: true,
-            strict: true,
-            target: "ES2020",
-          },
-          files: ["consumer.ts"],
-        },
-        null,
-        2,
-      )}\n`,
+      path.join(consumerDirectory, "compare.ts"),
+      `
+      import { Game } from ${JSON.stringify(packageName)};
+
+      const game = new Game();
+      export const compare = game.isLaterThan.bind(game);
+    `,
     );
+    const tsc = [
+      path.join(toolingRoot, "node_modules", "typescript", "bin", "tsc"),
+      "--ignoreConfig",
+      "--lib",
+      "ES2020,DOM",
+      "--module",
+      "NodeNext",
+      "--moduleResolution",
+      "NodeNext",
+      "--strict",
+      "--target",
+      "ES2020",
+    ];
+    run(process.execPath, [...tsc, "--noEmit", "consumer.ts"], {
+      cwd: consumerDirectory,
+    });
+    // Importing the rules subpath in the same program can mask an unnameable type.
     run(
       process.execPath,
-      [
-        path.join(toolingRoot, "node_modules", "typescript", "bin", "tsc"),
-        "-p",
-        "tsconfig.json",
-      ],
+      [...tsc, "--declaration", "--emitDeclarationOnly", "compare.ts"],
       { cwd: consumerDirectory },
+    );
+    const declaration = fs.readFileSync(
+      path.join(consumerDirectory, "compare.d.ts"),
+      "utf8",
+    );
+    assert(
+      declaration.includes(`import("${packageName}").RulesGame`),
+      "isLaterThan must emit a portable type from the root entry",
     );
 
     fs.writeFileSync(

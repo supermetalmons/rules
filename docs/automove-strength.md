@@ -140,6 +140,13 @@ for mode in fast normal pro; do
 done
 ```
 
+To save a current build as a baseline, copy `dist/mons-rules.js` and
+`dist/rules-core.js` into the same directory under `target/` before rebuilding.
+Pass the copied `mons-rules.js` to `--baseline`. For each split build, the
+runner embeds the shared module as a data URL in the entry's import and
+reports the SHA-256 of the resulting bytes sent to every worker. Older
+standalone bundles keep their original bytes and hashes.
+
 ## v20 against v19
 
 The baseline is commit `da9fbc0cfdf1da45fa109fa753dfa8cd75a8e25c`. Both builds

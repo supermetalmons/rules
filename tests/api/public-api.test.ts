@@ -1,6 +1,7 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 
 import * as api from "../../src/entrypoints/mons-rules.js";
+import { Game as RulesGame } from "../../src/entrypoints/rules.js";
 import {
   Color,
   Consumable,
@@ -225,6 +226,27 @@ describe("public API", () => {
     expect(restored?.winner).toBeUndefined();
     expect(restored?.contentPositions()).toEqual(game.contentPositions());
     expect(Game.fromFen(` ${game.toFen()}`)).toBeUndefined();
+  });
+
+  it("replays across entry points and keeps the chosen API after restoration", () => {
+    const game = new Game({ variant: GameVariant.SwappedManaRows });
+    const replay = RulesGame.fromFen(game.toFen());
+    if (!replay) throw new Error("opening must restore");
+    const move = "l10,5;l9,4";
+    const output = game.playFen(move);
+    expect(output.kind).toBe("complete");
+    expect(game.isLaterThan(replay)).toBe(true);
+    expect(replay.isLaterThan(game)).toBe(false);
+    expect(replay.playFen(move)).toEqual(output);
+    expect(replay.trackingEntries).toEqual(game.trackingEntries);
+    const previous = replay.previousTurn(replay.takebackFens);
+    expect(previous).toBeInstanceOf(RulesGame);
+    expect(previous).not.toHaveProperty("suggestMove");
+    expect(previous?.variant).toBe(GameVariant.SwappedManaRows);
+    expect(game.previousTurn(game.takebackFens)).toBeInstanceOf(Game);
+    expect(Game.fromFen(replay.toFen())).toBeInstanceOf(Game);
+    expectTypeOf<api.RulesGame>().toEqualTypeOf<RulesGame>();
+    expectTypeOf<RulesGame>().not.toHaveProperty("suggestMove");
   });
 
   it("suggests a predicted move without mutating its source", () => {

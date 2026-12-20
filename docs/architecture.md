@@ -5,9 +5,13 @@ immutable test data.
 
 ## Dependency direction
 
-The published entrypoint exports the public API. The API adapts the rules
-engine and requests automove suggestions; automove operates directly on engine
-state. CLI programs exercise the engine without depending on the public façade.
+The package publishes two ESM entry points that share `dist/rules-core.js`.
+`mons-rules/rules` exports the rules API and has no runtime dependency on
+automove. The default `mons-rules` game extends the rules-only class with
+`suggestMove`. The shared module preserves class identity and private fields
+across imports. Each entry's `fromFen` and `previousTurn` preserve its own game
+class.
+CLI programs exercise the engine without depending on the public façade.
 
 ```text
 entrypoints -> api -> automove -> engine
@@ -18,7 +22,7 @@ cli ---------------------------> engine
 `api/types.ts` is the shared leaf used to preserve public and internal enum and
 value identity. Engine and automove code may depend on that leaf, but neither
 may depend on the API façade. Internal modules import implementations directly;
-only the published entrypoint and the deliberate API-type identity boundaries
+only the published entry points and the deliberate API-type identity boundaries
 reexport another module.
 
 The engine has five directed areas:
@@ -37,24 +41,37 @@ game -> rules -> board -> model
 
 `engine/model/domain.ts` has one type-only geometry dependency for the shared
 location shape. The architecture test enforces all other engine direction,
-acyclic imports, a flat automove directory, direct-import rules, at most 43
-source files and 12,000 lines total, and an 800-line per-module ceiling. Modules
+acyclic imports, a flat automove directory, direct-import rules, a 12,000-line
+total limit and an 800-line per-module ceiling. Modules
 over the preferred 600-line limit must have a current cohesion reason in that
 test.
+
+## Rules and previews
+
+Empty and single-position previews use the live engine's read-only queries.
+The results are detached before reaching the caller. Play and takeback
+invalidate these queries. Complete previews still apply events on an isolated
+game so they include turn changes, scoring and other resulting events.
+
+Board storage shares encoded rows with its live read-only view. Each write
+invalidates the affected row. Forks own separate caches. The codec builds a
+table of the 216 immutable item values on first use. The compressed rules
+runner loads each independent transition without history and still checks
+both the output and final FEN. Complete-game replay retains takebacks.
 
 ## Automove
 
 Automove is one flat packed-search implementation:
 
-| Modules                                    | Responsibility                                                                      |
-| ------------------------------------------ | ----------------------------------------------------------------------------------- |
-| `allocation`, `board`, `state`             | Allocation failures, packed board values, mutable position state, undo, and hashing |
-| `bridge`                                   | Lossless conversion between engine state, packed moves, and public inputs           |
-| `moves`                                    | Deterministic complete-move generation and ordering                                 |
-| `evaluation-weights`, `evaluation`         | Validated weights, lookup tables, attack data, and position scoring                 |
-| `search-tuning`, `transposition`, `search` | Search limits, bounded caches, iterative deepening, and selective PVS/negamax       |
-| `selector`                                 | Public preference profiles, deadlines, and optional searcher reuse                  |
-| `suggestion`                               | Source-pure application checks and deterministic legal fallback                     |
+| Modules                                    | Responsibility                                                                   |
+| ------------------------------------------ | -------------------------------------------------------------------------------- |
+| `allocation`, `board`, `state`             | Allocation failures, packed board values, position copying, mutation and hashing |
+| `bridge`                                   | Lossless conversion between engine state, packed moves, and public inputs        |
+| `moves`, `move-cache`, `ordering`          | Complete-move generation, per-search move lists and deterministic ordering       |
+| `evaluation-weights`, `evaluation`         | Validated weights, lookup tables, attack data, and position scoring              |
+| `search-tuning`, `transposition`, `search` | Search limits, bounded caches, iterative deepening, and selective PVS/negamax    |
+| `selector`                                 | Public preference profiles, deadlines, and optional searcher reuse               |
+| `suggestion`                               | Source-pure application checks and deterministic legal fallback                  |
 
 The public profiles are fixed:
 
@@ -128,9 +145,18 @@ opponent's turn gets the ordinary trip value. In Fast mode, the estimate of
 the opponent's next score combines one delivery with a separate mana step.
 The evaluator skips this check when even three points would fall short.
 
-Static evaluation keys exclude the previous commuting mon move, allowing
-interior nodes and leaves to share evaluations of the same position.
-Transposition keys retain that context because it changes the moves searched.
+Static evaluation and raw move lists share the same position key. The move
+cache stores up to 48 moves and their initial ordering scores per entry in
+4,096 slots. Longer lists bypass the cache. Each hit copies the list into
+the current ply's workspace before commuting moves are filtered and the
+search applies its current ordering preferences. Entries expire at the next
+search.
+
+Transposition keys include the prior commuting mon move because it changes
+the moves searched. Each of the 1,048,576 entries occupies 16 bytes. The slot
+and high key word determine the bottom 20 bits of the low key word, so the
+entry can store the generation in their place. The remaining words hold the
+move and the signed doubled score with depth, bound type and futility tag.
 Each evaluation-cache entry packs both key words, its epoch, and a doubled
 score into 16 bytes. Symmetric nonterminal clamping before storage preserves
 custom-weight saturation and Pro's half-point scores while reducing cache

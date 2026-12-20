@@ -13,8 +13,12 @@
   },
   "files": [
     "dist/mons-rules.js",
+    "dist/rules-core.js",
+    "dist/rules.js",
     "dist/entrypoints/mons-rules.d.ts",
+    "dist/entrypoints/rules.d.ts",
     "dist/api/game.d.ts",
+    "dist/api/rules.d.ts",
     "dist/api/types.d.ts",
     "dist/api/winner.d.ts",
     "LICENSE",
@@ -27,10 +31,14 @@
     ".": {
       "types": "./dist/entrypoints/mons-rules.d.ts",
       "import": "./dist/mons-rules.js"
+    },
+    "./rules": {
+      "types": "./dist/entrypoints/rules.d.ts",
+      "import": "./dist/rules.js"
     }
   },
   "scripts": {
-    "build": "npm run clean && tsc -p tsconfig.build.json && esbuild ./src/entrypoints/mons-rules.ts --bundle --format=esm --platform=browser --target=es2022 --minify --keep-names --legal-comments=none --outfile=./dist/mons-rules.js",
+    "build": "npm run clean && tsc -p tsconfig.build.json && esbuild ./src/entrypoints/mons-rules.ts ./src/entrypoints/rules.ts --bundle --splitting --chunk-names=rules-core --format=esm --platform=browser --target=es2022 --minify --keep-names --legal-comments=none --outdir=./dist",
     "bump": "npm version patch --no-git-tag-version",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm test && ./scripts/run-rules-tests.sh && npm run test:complete-games && npm run check:corpora && npm run build && node ./scripts/check-package.mjs .",
     "check:corpora": "node ./scripts/check-protected-corpora.mjs",

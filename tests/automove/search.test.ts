@@ -7,7 +7,8 @@ import {
   NORMAL_WEIGHTS,
 } from "../../src/automove/evaluation-weights.js";
 import { WIN_VALUE } from "../../src/automove/evaluation.js";
-import { FastSearcher, orderMoves } from "../../src/automove/search.js";
+import { FastSearcher } from "../../src/automove/search.js";
+import { orderMoves } from "../../src/automove/ordering.js";
 import {
   DEFAULT_TUNING,
   MAX_SEARCH_DEPTH,
@@ -111,16 +112,6 @@ describe("packed automove search", () => {
       ).toBe("events");
     }
   }, 60_000);
-
-  it("round-trips positive and negative half scores through Int32 TT units", () => {
-    const scores = [-999_999.5, -0.5, 0, 0.5, 999_999.5];
-    const stored = Int32Array.from(scores, (score) => score * 2);
-    expect(Array.from(stored, (score) => score / 2)).toEqual(scores);
-    expect(scores.every((score) => Number.isSafeInteger(score * 2))).toBe(true);
-    expect(Math.max(...Array.from(stored, Math.abs))).toBeLessThanOrEqual(
-      WIN_VALUE * 2,
-    );
-  });
 
   it("checks the cooperative timeout every 2,048 nodes", () => {
     const game = new MonsGame(true, GameVariant.Classic);

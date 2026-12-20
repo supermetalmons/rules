@@ -44,30 +44,26 @@ export type GameFenState = {
 };
 
 export function boardFen(board: Board): string {
+  return board.encodeRows(boardRowFen, "/");
+}
+
+function boardRowFen(board: Board, row: number): string {
   let fen = "";
-  let index = 0;
-  for (let row = 0; row < BOARD_SIZE; row += 1) {
-    if (row > 0) fen += "/";
-    const rowEnd = index + BOARD_SIZE;
-    let emptySpaceCount = 0;
-    while (index < rowEnd) {
-      const item = board.itemAtIndex(index);
-      index += 1;
-      if (item === undefined) {
-        emptySpaceCount += 1;
-        continue;
-      }
-      if (emptySpaceCount > 0) {
-        fen += emptyRunFen(emptySpaceCount);
-        emptySpaceCount = 0;
-      }
-      fen += itemFen(item);
+  let emptySpaceCount = 0;
+  const start = row * BOARD_SIZE;
+  for (let index = start; index < start + BOARD_SIZE; index += 1) {
+    const item = board.itemAtIndex(index);
+    if (item === undefined) {
+      emptySpaceCount += 1;
+      continue;
     }
     if (emptySpaceCount > 0) {
       fen += emptyRunFen(emptySpaceCount);
+      emptySpaceCount = 0;
     }
+    fen += itemFen(item);
   }
-  return fen;
+  return fen + emptyRunFen(emptySpaceCount);
 }
 
 function parseBoardFenRange(

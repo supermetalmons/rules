@@ -20,6 +20,7 @@ import {
 import {
   ALL_LOCATIONS,
   BOARD_CELLS,
+  BOARD_SIZE,
   assertValidLocation,
   isValidLocation,
   locationIndex,
@@ -62,10 +63,13 @@ type BoardCategoryDerived = {
   readonly awakeAngelLocations: readonly [Location | undefined, Location | undefined];
 };
 
+type RowEncoder = (board: Board, row: number) => string;
+
 type BoardStorage = {
   readonly itemSlots: (Item | undefined)[];
   occupiedEntries: readonly BoardEntry[] | undefined;
   categoryDerived: BoardCategoryDerived | undefined;
+  encodedRows?: { encode: RowEncoder; rows: (string | undefined)[] };
 };
 
 export class Board {
@@ -131,6 +135,20 @@ export class Board {
   /** @internal Read a slot whose index has already been validated. */
   public itemAtIndex(index: number): Item | undefined {
     return this.storage.itemSlots[index];
+  }
+
+  public encodeRows(encode: RowEncoder, separator: string): string {
+    if (this.storage.encodedRows?.encode !== encode) {
+      this.storage.encodedRows = {
+        encode,
+        rows: new Array<string | undefined>(BOARD_SIZE),
+      };
+    }
+    const { rows } = this.storage.encodedRows;
+    for (let row = 0; row < BOARD_SIZE; row += 1) {
+      rows[row] ??= encode(this, row);
+    }
+    return rows.join(separator);
   }
 
   public squareAt(at: Location): Square {
@@ -272,17 +290,21 @@ export class MutableBoard extends Board {
   #readonlyView: Board | undefined;
 
   public delete(at: Location): void {
-    assertValidLocation(at);
-    this.storage.itemSlots[locationIndex(at)] = undefined;
-    this.storage.occupiedEntries = undefined;
-    this.storage.categoryDerived = undefined;
+    this.#write(at, undefined);
   }
 
   public set(at: Location, item: Item): void {
-    assertValidLocation(at);
-    this.storage.itemSlots[locationIndex(at)] = immutableItem(item);
+    this.#write(at, item);
+  }
+
+  #write(at: Location, item: Item | undefined): void {
+    this.storage.itemSlots[locationIndex(at)] =
+      item === undefined ? undefined : immutableItem(item);
     this.storage.occupiedEntries = undefined;
     this.storage.categoryDerived = undefined;
+    if (this.storage.encodedRows !== undefined) {
+      this.storage.encodedRows.rows[at.i] = undefined;
+    }
   }
 
   /** A stable, live view that intentionally has no mutating methods. */

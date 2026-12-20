@@ -24,7 +24,7 @@ const EXPECTED_UNCOMPRESSED_SHA256 = rulesManifest.artifact.uncompressedSha256;
 const PROGRESS_INTERVAL = 100_000;
 
 function replayCase(line: number, testCase: RuleTestCase): void {
-  const game = MonsGame.fromFen(testCase.fenBefore, false);
+  const game = MonsGame.simulationFromFen(testCase.fenBefore);
   if (game === undefined) {
     fail(
       `fixture line ${line} has an invalid fenBefore:\n` +

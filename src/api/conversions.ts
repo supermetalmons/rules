@@ -28,13 +28,9 @@ import type {
   Square,
 } from "./types.js";
 
-export function toEnginePosition(position: Position): EnginePosition {
-  const enginePosition = { i: position.row, j: position.column };
-  if (
-    !Number.isInteger(position.row) ||
-    !Number.isInteger(position.column) ||
-    !isValidLocation(enginePosition)
-  ) {
+export function toEnginePosition({ row, column }: Position): EnginePosition {
+  const enginePosition = { i: row === 0 ? 0 : row, j: column === 0 ? 0 : column };
+  if (!isValidLocation(enginePosition)) {
     throw new RangeError(
       `position must contain integer row and column values from 0 through ${BOARD_SIZE - 1}`,
     );

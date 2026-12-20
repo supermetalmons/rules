@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { GameVariant } from "../../src/engine/board/config.js";
 import { Color, type Event } from "../../src/engine/model/domain.js";
@@ -97,6 +97,30 @@ describe("rules event reducer", () => {
 });
 
 describe("game history", () => {
+  it("loads one-step simulations without taking history snapshots", () => {
+    const fen = new MonsGame().fen();
+    const game = MonsGame.fromFen(fen);
+    const simulation = MonsGame.simulationFromFen(fen);
+    if (game === undefined || simulation === undefined)
+      throw new Error("invalid start");
+    const inputs = [
+      { kind: "location", location: { i: 10, j: 5 } },
+      { kind: "location", location: { i: 9, j: 4 } },
+    ] as const;
+    const encode = vi.spyOn(simulation, "fen");
+    expect(simulation.processInput(inputs, false, false)).toEqual(
+      game.processInput(inputs, false, false),
+    );
+    expect(encode).not.toHaveBeenCalled();
+    expect(simulation.fen()).toBe(game.fen());
+    expect(game.takebackFens).toEqual([fen, game.fen()]);
+    expect(simulation.takebackFens).toEqual([]);
+    expect(simulation.verboseTrackingEntities).toEqual([]);
+    expect(simulation.isMovesVerified).toBe(false);
+    expect(simulation.canTakeback(Color.White)).toBe(false);
+    expect(MonsGame.simulationFromFen("invalid")).toBeUndefined();
+  });
+
   it("owns snapshot and verbose tracking lifecycles", () => {
     const history = new GameHistory(true);
     const events = [{ kind: "next-turn", color: Color.Black }] as const;
