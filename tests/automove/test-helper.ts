@@ -18,6 +18,9 @@ import type { Input } from "../../src/engine/model/domain.js";
 import { BOARD_CELLS, type Location } from "../../src/engine/board/geometry.js";
 export { gameWith } from "../helpers/game.js";
 
+export const HALF_POINT_SCOUT_FEN =
+  "3 0 b 0 0 0 0 0 8 n03y0xs0xd0xa0xn04/n11/n11/n04xxmn01xxmn04/n03xxmn02e0xn02xxmn01/xxQn05xxmn03xxQ/n03xxMn01xxMn01xxMn03/n04xxMn06/n02E0xn08/n04A0xn01S0xn04/D0xn06Y0xn03";
+
 export function locationInput(at: Location): Input {
   return { kind: "location", location: at };
 }

@@ -636,6 +636,38 @@ export function manaMoveAllowed(position: FastPosition, destination: number): bo
   );
 }
 
+export function spiritWalk(
+  position: FastPosition,
+  spirit: number,
+  from: number,
+  to: number,
+  budget: number,
+  pushed: number,
+  landing: number,
+): number {
+  const distance = chebyshev(from, to);
+  if (distance <= 1 || distance > budget) return distance;
+  const start = i32(NEIGHBORS.starts, from);
+  const end = start + i32(NEIGHBORS.counts, from);
+  let best = budget + 1;
+  for (let i = start; i < end; i += 1) {
+    const next = i32(NEIGHBORS.list, i);
+    if (
+      next === landing ||
+      chebyshev(next, to) >= best - 1 ||
+      !emptyAfterSpiritMoves(position, next, spirit, pushed) ||
+      !squareIsRegularForMovement(position.squares[next] ?? 0)
+    ) {
+      continue;
+    }
+    const length =
+      1 + spiritWalk(position, spirit, next, to, best - 2, pushed, landing);
+    if (length < best) best = length;
+    if (best === distance) break;
+  }
+  return best;
+}
+
 export function emptyAfterSpiritMoves(
   position: FastPosition,
   index: number,
@@ -655,6 +687,8 @@ export function hasMovableFreeRegularMana(
   occupied = -1,
   pushed = 0,
 ): boolean {
+  if (!canMoveManaForCounts(position.firstTurn, position.manaMoves)) return false;
+  if (i32(position.freeMana, position.active) === 0) return false;
   const mana = position.active + 1;
   for (let slot = 0; slot < position.manaCount; slot += 1) {
     const index = i32(position.manaIndices, slot);
@@ -679,14 +713,8 @@ export function hasMovableFreeRegularMana(
 }
 
 function shouldAdvanceTurn(position: FastPosition): boolean {
-  const needsFreeManaCheck =
-    !position.firstTurn &&
-    canMoveManaForCounts(position.firstTurn, position.manaMoves) &&
-    !canMoveMonForCounts(position.monsMoves);
   const movableFreeRegularMana =
-    !needsFreeManaCheck ||
-    (i32(position.freeMana, position.active) !== 0 &&
-      hasMovableFreeRegularMana(position));
+    canMoveMonForCounts(position.monsMoves) || hasMovableFreeRegularMana(position);
   return shouldAdvanceTurnForCounts(
     position.firstTurn,
     position.monsMoves,

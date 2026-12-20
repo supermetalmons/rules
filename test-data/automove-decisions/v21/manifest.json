@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "corpusVersion": "automove-decisions-v21",
+  "description": "Fixed-clock decisions with stronger Drainer defense and same-turn scoring searches.",
+  "fixedClockNowMs": 0,
+  "corpusFile": "decisions.jsonl",
+  "corpusSha256": "ae4f423bfd3da9ffc8d72e5a7346a6ffd36c13577a6f6f3552aad9864436c8ba",
+  "corpusBytes": 21921,
+  "orderedIdsSha256": "3c3e6062268009985d9c947fb05cea4586af8b81909a68025dd364ef15564ad6",
+  "stateCount": 13,
+  "decisionCount": 39,
+  "preferenceOrder": [
+    "fast",
+    "normal",
+    "pro"
+  ],
+  "variantOrder": [
+    "Classic",
+    "SwappedManaRows",
+    "OffsetArcManaRows",
+    "CenterSpokeManaRows",
+    "AlternatingManaRows",
+    "InnerWedgeManaRows",
+    "OuterWedgeManaRows",
+    "BentCenterManaRows",
+    "OuterEdgeManaRows",
+    "SplitFlankManaRows",
+    "ForwardBridgeManaRows",
+    "CornerChainManaRows"
+  ],
+  "selection": {
+    "initialVariantStates": 12,
+    "retainedRegressionStates": 1
+  },
+  "sourceTreeHashMethod": "SHA-256 of sorted source-file SHA256, two spaces, path relative to src, newline.",
+  "changesFromV20": {
+    "fastObservations": 1,
+    "normalObservations": 2,
+    "proObservations": 2
+  },
+  "candidate": {
+    "sourceTreeSha256": "74940e6746437597a051c130cbfd211dfe56bd0cd12bddc96ac846f751c677f2",
+    "publicBundleSha256": "927e4558c9ae34ccd7dfc22d3fc57468ee9bde4c877b2d79d818aa0ebb0da099",
+    "baselineBundleSha256": "8978608b5db7a3893134ffc570be90a96cf7d4940b9775bde13b2a3cf6bf1569",
+    "matchRunnerSha256": "6e848350f94817545483aefa4fa7152cb1345cfe405b910b1904f941245472b0"
+  }
+}

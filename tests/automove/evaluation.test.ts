@@ -356,6 +356,66 @@ describe("fast position evaluation", () => {
     expect(evaluate(position, weights({ drainerThreatImmediate: 1 }))).toBe(-1);
   });
 
+  it.each(ATTACK_CASES)(
+    "counts a walking $name threat only while the attacker has enough steps",
+    ({ kind, actionOrigin, target }) => {
+      const placements: CellPlacement[] = [
+        [target[0], target[1], mon(KIND_DRAINER, 0)],
+        [actionOrigin[0] + 1, actionOrigin[1], mon(kind, 1)],
+      ];
+      const threat = weights({ drainerThreatWalk: 5 });
+      const noMana = makePosition(placements, { active: 1, monsMoves: 4 });
+      expect(evaluate(noMana, threat)).toBe(0);
+      resetFastPosition(noMana, { monsMoves: 3 });
+      expect(evaluate(noMana, threat)).toBe(-5);
+
+      placements.push([9, 9, makeManaCell(MANA_BLACK)]);
+      const position = makePosition(placements, { active: 1, monsMoves: 4 });
+      expect(evaluate(position, threat)).toBe(-5);
+      resetFastPosition(position, { monsMoves: 5 });
+      expect(evaluate(position, threat)).toBe(0);
+      resetFastPosition(position, { active: 0 });
+      expect(evaluate(position, threat)).toBe(-5);
+    },
+  );
+
+  it("checks the mana exit the Mystic opens or closes on its last step", () => {
+    const boxed: CellPlacement[] = [
+      [0, 0, mon(KIND_ANGEL, 0)],
+      [0, 1, makeManaCell(MANA_BLACK)],
+      [0, 2, makeManaCell(MANA_WHITE)],
+      [1, 0, makeManaCell(MANA_WHITE)],
+      [1, 2, makeManaCell(MANA_WHITE)],
+    ];
+    const last = { active: 1, monsMoves: 4 };
+    const threat = weights({ drainerThreatWalk: 5 });
+    const opens = makePosition(
+      [...boxed, [1, 1, mon(KIND_MYSTIC, 1)], [4, 3, mon(KIND_DRAINER, 0)]],
+      last,
+    );
+    const closes = makePosition(
+      [...boxed, [2, 1, mon(KIND_MYSTIC, 1)], [3, 3, mon(KIND_DRAINER, 0)]],
+      last,
+    );
+    expect(evaluate(opens, threat)).toBe(-5);
+    expect(evaluate(closes, threat)).toBe(0);
+  });
+
+  it("ends the first turn before a last-step Bomb attack", () => {
+    const position = makePosition(
+      [
+        [5, 0, mon(KIND_DEMON, 0, 0, CONS_BOMB)],
+        [5, 4, mon(KIND_DRAINER, 1)],
+        [8, 8, makeManaCell(MANA_WHITE)],
+      ],
+      { monsMoves: 4 },
+    );
+    const threat = weights({ drainerThreatWalk: 5 });
+    expect(evaluate(position, threat)).toBe(5);
+    resetFastPosition(position, { firstTurn: true });
+    expect(evaluate(position, threat)).toBe(0);
+  });
+
   it("lets a Demon vacate its own attack midpoint while approaching an origin", () => {
     const target: CellPlacement = [2, 7, mon(KIND_DRAINER, 0)];
     const onMidpoint = makePosition([target, [3, 7, mon(KIND_DEMON, 1)]]);

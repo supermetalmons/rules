@@ -1,3 +1,4 @@
+import { MONS_MOVES_PER_TURN } from "../engine/board/config.js";
 import { BOARD_CELLS } from "../engine/board/geometry.js";
 import { COLOR_COUNT, at, i32 } from "./board.js";
 import { WIN_VALUE, evaluateWithTables } from "./evaluation.js";
@@ -10,7 +11,7 @@ import {
   type EvalTables,
   type EvalWeights,
 } from "./evaluation-weights.js";
-import { MAX_MOVES, generateMoves } from "./moves.js";
+import { MAX_MOVES, TACTICAL_THRESHOLD, generateFinishes, generateMoves } from "./moves.js";
 import {
   FastPosition,
   FAST_MOVE_UNREPRESENTABLE,
@@ -43,7 +44,7 @@ const FLAG_MOVE_ONLY = 3;
 const FUTILITY_UPPER_TAG = 1 << 30;
 const TABLE_GENERATION_MASK = 0x3f_ffff;
 const TIMEOUT_CHECK_MASK = 2_047;
-const TACTICAL_THRESHOLD = 1 << 15;
+const FINISH_NODE_LIMIT = 512;
 const KEY_TT = 1 << 28;
 const KEY_KILLER_A = 1 << 24;
 const KEY_KILLER_B = 1 << 23;
@@ -255,7 +256,7 @@ export class FastSearcher {
     checkTimeout: () => boolean,
     weights: EvalWeights = DEFAULT_WEIGHTS,
   ): SearchOutcome {
-    const normalizedLimits = memoizedSearchLimits(limits);
+    const { maxDepth, maxNodes, tuning } = memoizedSearchLimits(limits);
     const normalizedWeights = memoizedNormalizedEvalWeights(weights);
     this.#unsupported = false;
     this.#cacheFutilityUpper = false;
@@ -273,7 +274,6 @@ export class FastSearcher {
 
     this.#tables = memoizedEvalTables(normalizedWeights);
     this.#cacheFutilityUpper = normalizedWeights === NORMAL_WEIGHTS;
-    const tuning = normalizedLimits.tuning;
     this.#tuning = tuning;
     this.#windowThreat = tuning.winsNextTurnThreat;
     // Cached evaluations stay valid across searches: the cache key covers the whole
@@ -295,7 +295,7 @@ export class FastSearcher {
       this.#evalEpoch += 1;
     }
     this.#nodes = 0;
-    this.#nodeLimit = normalizedLimits.maxNodes;
+    this.#nodeLimit = maxNodes;
     this.#stopped = false;
     this.#checkTimeout = checkTimeout;
     this.#table.deactivate();
@@ -306,13 +306,34 @@ export class FastSearcher {
       let bestMove = 0;
       let bestScore = 0;
       let completedDepth = 0;
-      for (let depth = 1; depth <= normalizedLimits.maxDepth; depth += 1) {
+      for (let depth = 1; depth <= maxDepth; depth += 1) {
         if (depth === 2) {
           if (this.#nodes >= this.#nodeLimit || !this.#table.prepare(this.#checkTimeout)) {
             this.#stopped = true;
             break;
           }
           this.#advanceTableGeneration();
+        }
+        if (depth === 3) {
+          // Each pass needs at least the same allowance when its continuation becomes the next root.
+          let setupBudget = FINISH_NODE_LIMIT;
+          let length = 0;
+          for (let end = this.root.monsMoves; end <= MONS_MOVES_PER_TURN; end += 1) {
+            const budget = end === MONS_MOVES_PER_TURN ? 128 : 16;
+            setupBudget -= budget;
+            length = this.#findFinish(0, maxDepth, this.#nodes + budget, end);
+            if (length !== 0 || this.#isStopped()) break;
+          }
+          if (length === 0 && !this.#isStopped()) {
+            length = this.#findFinish(0, maxDepth, this.#nodes + setupBudget);
+          }
+          if (length !== 0) {
+            bestMove = i32(this.#moveAtPly, 0);
+            bestScore = WIN_VALUE - length + 1;
+            completedDepth = length;
+            break;
+          }
+          if (this.#isStopped()) break;
         }
         let alphaStart = -INFINITY_SCORE;
         let betaStart = INFINITY_SCORE;
@@ -673,6 +694,25 @@ export class FastSearcher {
     return moveType(previous) === MOVE_MON && at(this.#positions, ply - 1).active === position.active
       ? previous
       : 0;
+  }
+
+  #findFinish(ply: number, maxDepth: number, limit: number, monLimit?: number): number {
+    if (ply === maxDepth || this.#nodes >= limit) return 0;
+    const position = at(this.#positions, ply);
+    const moves = at(this.#moves, ply);
+    const keys = at(this.#orderKeys, ply);
+    const count = generateFinishes(position, moves, keys, monLimit);
+    for (let i = 0; i < count; i += 1) {
+      if (this.#nodes >= limit || !this.#beginWorkUnit()) break;
+      this.#selectBest(moves, keys, i, count);
+      const winner = this.#prepareChild(position, i32(moves, i), ply);
+      if (winner === position.active) return ply + 1;
+      if (this.#isStopped()) return 0;
+      if (at(this.#positions, ply + 1).active !== position.active) continue;
+      const finish = this.#findFinish(ply + 1, maxDepth, limit, monLimit);
+      if (finish !== 0) return finish;
+    }
+    return 0;
   }
 
   #isStopped(): boolean {

@@ -7,6 +7,8 @@ import {
   CONS_POTION,
   KIND_ANGEL,
   KIND_DEMON,
+  KIND_DRAINER,
+  KIND_SPIRIT,
   MANA_BLACK,
   MANA_WHITE,
   fastSquaresForVariant,
@@ -14,7 +16,11 @@ import {
   makeManaCell,
   makeMonCell,
 } from "../../src/automove/board.js";
-import { MAX_MOVES, generateMoves } from "../../src/automove/moves.js";
+import {
+  MAX_MOVES,
+  generateFinishes,
+  generateMoves,
+} from "../../src/automove/moves.js";
 import {
   AUX_NONE,
   MOD_BOMB,
@@ -133,6 +139,69 @@ const GOLDEN_CASES = [
 ] as const;
 
 describe("specialized packed move generation", () => {
+  it("needs separate mana for a Drainer pickup and the regular scoring step", () => {
+    const moves = new Int32Array(MAX_MOVES);
+    const keys = new Int32Array(MAX_MOVES);
+    const drainer: Placement = [8, 8, mon(KIND_DRAINER)];
+    const pickup: Placement = [9, 9, makeManaCell(MANA_WHITE)];
+    const other: Placement = [0, 1, makeManaCell(MANA_WHITE)];
+    const spirit: Placement = [7, 7, mon(KIND_SPIRIT)];
+    for (const items of [
+      [drainer, spirit, pickup],
+      [drainer, spirit, pickup, other],
+    ]) {
+      const position = packed(items);
+      resetFastPosition(position, { whiteScore: 3, monsMoves: 3 });
+      for (const limit of [5, undefined]) {
+        const count = generateFinishes(position, moves, keys, limit);
+        expect(count > 0).toBe(items.includes(other));
+      }
+    }
+  });
+
+  it("only favors a last Spirit step if the turn stays open", () => {
+    const position = packed([
+      [4, 1, mon(KIND_SPIRIT)],
+      [1, 1, makeManaCell(MANA_BLACK)],
+      [2, 0, makeManaCell(MANA_WHITE)],
+      [1, 0, mon(KIND_ANGEL)],
+      [2, 1, mon(KIND_DRAINER, MANA_WHITE)],
+      [3, 0, mon(KIND_DEMON)],
+    ]);
+    resetFastPosition(position, { monsMoves: 4 });
+    const moves = new Int32Array(MAX_MOVES);
+    const keys = new Int32Array(MAX_MOVES);
+    const count = generateMoves(position, moves, keys);
+    const available = moves.subarray(0, count);
+    expect(keys[available.indexOf(move([4, 1], [3, 1], 0)[0])]).toBe(0);
+    expect(keys[available.indexOf(move([4, 1], [3, 2], 0)[0])]).toBe(3_200);
+  });
+
+  it("orders Spirit approaches by points, remaining steps and action availability", () => {
+    const position = packed([
+      [6, 4, mon(KIND_SPIRIT)],
+      [1, 1, makeManaCell(MANA_BLACK)],
+      [8, 8, makeManaCell(MANA_WHITE)],
+    ]);
+    const moves = new Int32Array(MAX_MOVES);
+    const keys = new Int32Array(MAX_MOVES);
+    const priorities = () => {
+      const count = generateMoves(position, moves, keys);
+      const available = moves.subarray(0, count);
+      return [move([6, 4], [5, 3], 0), move([6, 4], [7, 5], 0)].map(
+        ([step]) => keys[available.indexOf(step)],
+      );
+    };
+
+    expect(priorities()).toEqual([3_200, 0]);
+    resetFastPosition(position, { monsMoves: 3 });
+    expect(priorities()).toEqual([0, 3_200]);
+    resetFastPosition(position, { actionsUsed: 1 });
+    expect(priorities()).toEqual([0, 0]);
+    resetFastPosition(position, { potions: [1, 0] });
+    expect(priorities()).toEqual([0, 3_200]);
+  });
+
   it.each(GOLDEN_CASES)("$name", ({ placements, expected }) => {
     const moves = new Int32Array(MAX_MOVES);
     const keys = new Int32Array(MAX_MOVES);

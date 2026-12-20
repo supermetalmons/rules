@@ -10,17 +10,20 @@ import {
 } from "../../src/automove/selector.js";
 import { inputArrayFen, parseInputArrayFen } from "../../src/engine/codec/input.js";
 import { MonsGame } from "../../src/engine/game/mons-game.js";
+import { HALF_POINT_SCOUT_FEN } from "./test-helper.js";
 
 const TERMINAL_SCOUT_FEN =
   "4 4 b 0 0 0 0 0 10 n03y1xn07/n07e0xn03/n07xxmn01xxmn01/n03xxmxxmn02a0xn03/n05xxmd0xn01s0xn02/n06xxUn04/n03xxMn02D0xn04/n04xxMxxMn01xxMn01xxMn01/n07Y0xn01S0xn01/n11/n03E0xA0xn06";
 const SELECTIVE_SCOUT_FEN =
-  "4 4 w 0 0 0 1 1 11 n11/n03xxmn07/n05a0xn01xxmn03/n02xxmn01d0Mn03xxmn02/n01E0xn02s0xxxmn05/n10e0x/n02y0xn08/n04xxMn01S0xn01xxMn02/n03xxMxxUA0xY0xxxMn03/n11/n05D0xn05";
-const HALF_POINT_SCOUT_FEN =
-  "0 3 w 0 0 0 0 0 7 n07e0xn02d0x/n04s0xn06/n11/n01y0xn02xxmn01xxma0xn03/n05xxmn05/xxQn03E0xn01Y0xn01xxmn01xxQ/n05xxMn01xxMS0xn02/n04xxMn01xxMn04/n01xxMn03D0xn05/n11/n04A0xn06";
+  "4 3 w 0 0 2 0 0 23 n06a1xn03d0x/n09D0mn01/n01xxmn01xxmn03xxmn03/n04s0xn02Y0xn03/n11/y0xn05E0xn04/n05e0xn05/n06xxMn04/n11/n05A0xn05/n06S0xn04";
 const CHALLENGER_FEN =
   "0 0 w 0 0 0 1 0 7 n01xxmn01y0xn01d1xn01e0xn03/n11/n07Y0xn03/n03xxUn02xxmn04/n03xxma0xxxmn01xxmn03/n11/n03xxMs0xxxMn05/n06xxMn01xxMn02/n03xxMD0xA0xn05/n06S0xn04/n03E0xn07";
 const TIMED_CERTIFICATE_FEN =
-  "4 4 w 0 0 0 1 0 7 n07e0xn03/n11/n03d0mn01a0xn01xxmn03/n02xxmxxUn01s0xn05/n05xxmn01xxmn03/y0xn09Y0x/n03xxMn01xxMn05/n04xxMn01D0MA0xn03/n07S0xn03/n11/n03E0xn07";
+  "4 3 w 0 0 0 0 0 23 n06a1xn03d0x/n08D0mn02/n01xxmn01xxmn03xxmn03/n04s0xn06/n08Y0xn02/y0xn05E0xn04/n05e0xn05/n06xxMn04/n11/n05A0xn05/n06S0xn04";
+const WIDENING_FEN =
+  "2 1 w 0 0 0 1 0 9 n11/n11/n03s0xn02a0xxxmn03/n04xxmd0xn05/n05xxmn01xxmn03/n10e0x/n03xxMn01xxMn01xxMn03/n03y0xn07/n02xxMn08/n08xxMn02/D0xn02E0xA0xn01S1xY0xn03";
+const DELIVERY_AND_ASSIST_FEN =
+  "2 3 b 0 0 0 0 0 12 n03y0xn02a0xe0xn03/n02d0mn05xxmn02/n11/n11/n05xxmn01xxmn03/n03s0xn06Y0B/n04E0xn06/n06xxMS0xn03/n03xxMn07/n02xxMn08/D0xn03A0xn06";
 const OMITTED_MANA_DEFENSE_FEN =
   "4 0 w 1 0 5 0 0 3 y0xn01xxMn08/D0MxxmxxMn08/n11/n11/n11/n05xxMn05/n11/n11/n11/n11/n11";
 
@@ -51,8 +54,73 @@ function search(fen: string, mode: AutomovePreference, maxNodes: number) {
 }
 
 describe("packed search result certificates", () => {
+  it.each(["fast", "normal", "pro"] as const)(
+    "verifies a Drainer delivery and a Spirit assist before claiming a win in %s",
+    (mode) => {
+      const boundary = mode === "pro" ? 336 : 350;
+      const before = search(DELIVERY_AND_ASSIST_FEN, mode, boundary - 1);
+      expect(before.depth).toBe(2);
+      expect(before.score).toBeLessThan(WIN_VALUE - MAX_PLY);
+
+      const { game, searcher } = loaded(DELIVERY_AND_ASSIST_FEN);
+      const { limits, weights } = PACKED_SELECTION_PROFILES[mode];
+      const shallow = searcher.search(
+        { ...limits, maxDepth: 6, maxNodes: 8_000 },
+        () => false,
+        weights,
+      );
+      expect(shallow.score).toBeLessThan(WIN_VALUE - MAX_PLY);
+      const player = game.activeColor;
+      for (let ply = 0; ply < 7; ply += 1) {
+        expect(game.activeColor).toBe(player);
+        expect(tryLoadPosition(searcher.root, game, 40)).toBe(true);
+        const maxNodes = ply === 0 ? boundary : 2_048;
+        const result = searcher.search({ ...limits, maxNodes }, () => false, weights);
+        expect(result.score).toBe(WIN_VALUE - 6 + ply);
+        expect(result.depth).toBe(7 - ply);
+        expect(game.processInput(moveToInputs(result.move), false, false).kind).toBe(
+          "events",
+        );
+      }
+      expect(game.winnerColor()).toBe(player);
+    },
+  );
+
+  it("keeps the winning continuation after a different first step in game 933", () => {
+    const fen =
+      "4 3 b 0 0 1 0 1 14 n02D0xy1xn05d0xn01/n02E0xn08/n04xxma0xs0xn01xxmn02/n08xxmn02/n06S0xn04/n07e0xn03/n03xxMA0xxxMn05/n06xxMn04/n11/n07Y0xn03/n11";
+    const { game, searcher } = loaded(fen);
+    const { limits, weights } = PACKED_SELECTION_PROFILES.fast;
+    for (let ply = 0; ply < 7; ply += 1) {
+      expect(game.activeColor).toBe("black");
+      expect(tryLoadPosition(searcher.root, game, 40)).toBe(true);
+      const result = searcher.search(limits, () => false, weights);
+      expect(result.score).toBeGreaterThanOrEqual(WIN_VALUE - MAX_PLY);
+      expect(game.processInput(moveToInputs(result.move), false, false).kind).toBe(
+        "events",
+      );
+    }
+    expect(game.winnerColor()).toBe("black");
+  });
+
+  it("does not count the opponent's win after a blocked delivery ends the turn", () => {
+    const fen =
+      "4 4 w 0 0 4 0 0 9 a0xn08xxmn01/n01D0Mn09/n11/n11/n11/n11/n11/n11/n11/n11/n11";
+    const outcome = search(fen, "fast", 2_048);
+    expect(outcome.score).toBe(-WIN_VALUE + 1);
+    const { game } = loaded(fen);
+    expect(game.processInput(moveToInputs(outcome.move), false, false).kind).toBe(
+      "events",
+    );
+    expect(game.activeColor).toBe("black");
+    const reply = parseInputArrayFen("l0,9;l0,10");
+    if (reply === undefined) throw new Error("winning reply must parse");
+    expect(game.processInput(reply, false, false).kind).toBe("events");
+    expect(game.winnerColor()).toBe("black");
+  });
+
   it("does not certify a cross-turn scout that omits a legal early mana defense", () => {
-    const outcome = search(OMITTED_MANA_DEFENSE_FEN, "fast", 16_864);
+    const outcome = search(OMITTED_MANA_DEFENSE_FEN, "fast", 18_968);
     expect(outcome.score).toBeLessThan(WIN_VALUE - MAX_PLY);
     expect(outcome.depth).toBe(7);
 
@@ -100,32 +168,32 @@ describe("packed search result certificates", () => {
   );
 
   it("rejects a terminal scout that skipped replies through selective pruning", () => {
-    const outcome = search(SELECTIVE_SCOUT_FEN, "fast", 807);
-    expect(inputArrayFen(moveToInputs(outcome.move))).toBe("l10,5;l9,4");
+    const outcome = search(SELECTIVE_SCOUT_FEN, "fast", 6_755);
+    expect(inputArrayFen(moveToInputs(outcome.move))).toBe("l1,9;l1,10");
     expect(outcome.score).toBeLessThan(WIN_VALUE - MAX_PLY);
     expect(outcome.depth).toBe(2);
   });
 
   it("keeps the incumbent when a nonterminal half-point scout cannot finish re-search", () => {
-    const outcome = search(HALF_POINT_SCOUT_FEN, "pro", 1_595);
-    expect(inputArrayFen(moveToInputs(outcome.move))).toBe("l8,5;l7,6");
-    expect(outcome.score).toBe(-19_809.5);
-    expect(outcome.depth).toBe(2);
-    const verified = search(HALF_POINT_SCOUT_FEN, "pro", 1_596);
-    expect(inputArrayFen(moveToInputs(verified.move))).toBe("l6,8;l5,6;l4,7");
+    const outcome = search(HALF_POINT_SCOUT_FEN, "pro", 12_397);
+    expect(inputArrayFen(moveToInputs(outcome.move))).toBe("l0,4;l1,3");
+    expect(outcome.score).toBe(-22_974.5);
+    expect(outcome.depth).toBe(5);
+    const verified = search(HALF_POINT_SCOUT_FEN, "pro", 12_398);
+    expect(inputArrayFen(moveToInputs(verified.move))).toBe("l0,5;l1,4");
     expect(verified.depth).toBe(outcome.depth);
   });
 
   it("keeps the completed incumbent when aspiration widening is interrupted", () => {
-    const outcome = search(TIMED_CERTIFICATE_FEN, "fast", 14_778);
-    expect(inputArrayFen(moveToInputs(outcome.move))).toBe("l7,6;l6,6");
+    const outcome = search(WIDENING_FEN, "fast", 564);
+    expect(inputArrayFen(moveToInputs(outcome.move))).toBe("l10,3;l9,3");
     expect(outcome.depth).toBe(3);
   });
 
   it.each(["fast", "normal"] as const)(
     "keeps the last completed %s iteration when a deeper challenger finishes",
     (mode) => {
-      const boundary = mode === "fast" ? 34_193 : 30_339;
+      const boundary = mode === "fast" ? 9_746 : 9_090;
       const before = search(CHALLENGER_FEN, mode, boundary - 1);
       const after = search(CHALLENGER_FEN, mode, boundary);
       expect(before.move).toBe(12_670_796);
@@ -148,20 +216,28 @@ describe("packed search result certificates", () => {
       let checks = 0;
       const outcome = searcher.search(
         { ...profile.limits, maxNodes: 100_000 },
-        () => ++checks === 17,
+        () => ++checks === 5,
         profile.weights,
       );
-      expect(checks).toBe(17);
+      expect(checks).toBe(5);
       expect(outcome.move).toBe(12_670_796);
       expect(outcome.supported).toBe(true);
-      expect(outcome.depth).toBe(4);
+      expect(outcome.depth).toBe(3);
     },
   );
 
-  it("honors the deadline before a win certificate and stops before the next check", () => {
+  it.each([
+    { phase: "winning scout", fen: TIMED_CERTIFICATE_FEN, check: 16, nodes: 34_220 },
+    {
+      phase: "same-turn finish",
+      fen: "2 3 b 1 0 2 0 1 12 n07e0xn03/n11/n03s0xn03xxmn03/n02y0xn02a0xn05/n03xxmn01xxmn05/n07xxmn01Y0xn01/n06S0xn04/n02d0Mn08/n06xxMn04/n09D0Mn01/n03E0xA0xn06",
+      check: 1,
+      nodes: 2_049,
+    },
+  ])("honors the deadline just before a $phase", ({ fen, check, nodes }) => {
     const profile = PACKED_SELECTION_PROFILES.fast;
-    const outcomes = [14, 15].map((stopAtCheck) => {
-      const { searcher } = loaded(TIMED_CERTIFICATE_FEN);
+    const outcomes = [check, check + 1].map((stopAtCheck) => {
+      const { searcher } = loaded(fen);
       searcher.search(
         { ...profile.limits, maxDepth: 2, maxNodes: 10_000 },
         () => false,
@@ -178,11 +254,12 @@ describe("packed search result certificates", () => {
     const before = outcomes[0];
     const after = outcomes[1];
     if (before === undefined || after === undefined) throw new Error("missing run");
-    expect(before.checks).toBe(14);
+    expect(before.checks).toBe(check);
+    expect(before.outcome.nodes).toBe(check * 2_048);
     expect(before.outcome.score).toBeLessThan(WIN_VALUE - MAX_PLY);
-    expect(after.checks).toBe(14);
+    expect(after.checks).toBe(check);
     expect(after.outcome.score).toBeGreaterThanOrEqual(WIN_VALUE - MAX_PLY);
     expect(after.outcome.depth).toBeGreaterThan(before.outcome.depth);
-    expect(after.outcome.nodes).toBeLessThan(15 * 2_048);
+    expect(after.outcome.nodes).toBe(nodes);
   });
 });

@@ -12,6 +12,7 @@ import { MAX_NONTERMINAL_SCORE } from "../../src/automove/search-tuning.js";
 import { gameFen, parseGameFen } from "../../src/engine/codec/game-board.js";
 import { MonsGame } from "../../src/engine/game/mons-game.js";
 import { Color } from "../../src/engine/model/domain.js";
+import { HALF_POINT_SCOUT_FEN } from "./test-helper.js";
 
 const LIMITS = Object.freeze({ maxDepth: 1, maxNodes: 10_000 });
 const POTION_WEIGHTS = normalizeEvalWeights({
@@ -39,9 +40,7 @@ function loaded(active: Color, potionOwner: Color): FastSearcher {
 
 describe("packed evaluation cache", () => {
   it("preserves Pro half-point scores when reusing cached evaluations", () => {
-    const fen =
-      "0 3 w 0 0 0 0 0 7 n07e0xn02d0x/n04s0xn06/n11/n01y0xn02xxmn01xxma0xn03/n05xxmn05/xxQn03E0xn01Y0xn01xxmn01xxQ/n05xxMn01xxMS0xn02/n04xxMn01xxMn04/n01xxMn03D0xn05/n11/n04A0xn06";
-    const game = MonsGame.fromFen(fen, false);
+    const game = MonsGame.fromFen(HALF_POINT_SCOUT_FEN, false);
     if (game === undefined) throw new Error("half-point fixture must parse");
     const searcher = new FastSearcher();
     expect(tryLoadPosition(searcher.root, game, 40)).toBe(true);

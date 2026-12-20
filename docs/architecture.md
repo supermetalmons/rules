@@ -82,6 +82,20 @@ evaluations and stored nonterminal bounds cannot reach the terminal score
 band. The handoff guard excludes cross-turn claims whose suggestion tree
 may omit a legal early mana defense.
 
+After depth two, every mode can spend up to 512 of its remaining work units
+looking for a win this turn. It tries direct routes with increasing numbers
+of mon steps, then considers setup moves such as spending a potion for
+another push or clearing a pool. Each shorter pass gets 16 units, the
+full-movement pass gets 128, and the rest are reserved for setups. Fixed
+allowances keep earlier passes from consuming the work needed to find the
+same continuation on the next call.
+
+The search counts each available mana once when estimating how many points
+are in reach. It verifies candidates by playing the moves, charges each move
+to the normal budget and stops a line at a turn change. A win requires a
+terminal position for the original player. Otherwise ordinary search continues
+with the remaining budget.
+
 The shipped search keeps aspiration windows for Fast and Normal, bounded
 transposition data for selective nodes, deterministic ordering for commuting
 mon sub-moves, stable preselection of the two highest-priority moves, cached
@@ -99,7 +113,9 @@ bounds.
 The evaluator estimates two Spirit scoring opportunities. A Spirit can push
 opposing regular mana directly into a pool for two points. It can also push
 its own mana from two squares out and leave the last step for the regular mana
-move. The evaluator checks on-board push origins and walks through empty
+move. Move ordering favors steps toward the two-square push range, ranking
+targets by points and then by estimated walking distance. These steps remain
+quiet moves. The evaluator checks on-board push origins and walks through empty
 squares. A sequence shares one movement budget and spends an action or
 potion per push. It can include at most one assist. The evaluator accounts
 for vacated squares, the assisted mana's landing square, and whether the
@@ -119,8 +135,15 @@ Each evaluation-cache entry packs both key words, its epoch, and a doubled
 score into 16 bytes. Symmetric nonterminal clamping before storage preserves
 custom-weight saturation and Pro's half-point scores while reducing cache
 storage by 20%.
-Mystic and Demon threat estimates respect an active attacker's remaining
-actions and potions; carried bombs retain their independent availability.
+
+Drainer exposure carries a larger penalty for immediate attacks and for
+attacks that require walking. The active attacker must have enough mon steps
+left. If an attack requires the final mon step, the estimate checks whether
+regular mana can still move after the attacker leaves its starting square
+and occupies the attack square. The same check applies to Spirit approaches.
+An attacker moving next turn gets the full movement allowance. Mystic
+and Demon threats require an action or potion. Bombs remain independent of
+the action count.
 
 Normal also stores a tagged heuristic upper estimate after its own futility
 pruning omits a quiet tail. Reuse requires the same depth and an alpha at least
@@ -128,13 +151,13 @@ as high as that estimate. The tag separates these entries from verified bounds
 and preserves selectivity on every hit.
 
 The active deterministic contract is
-[automove decisions v20](../test-data/automove-decisions/v20/README.md). It covers
+[automove decisions v21](../test-data/automove-decisions/v21/README.md). It covers
 13 states across all three preferences, or 39 decisions, with
 `performance.now()` fixed at zero. The READMEs and manifests beside every
 protected automove corpus contain the historical provenance; do not duplicate
 or rewrite that history here.
 
-See the [paired comparison](automove-strength.md) for v20 results and instructions
+See the [paired comparison](automove-strength.md) for v21 results and instructions
 for running the same matches against an earlier build.
 
 Historical promotion results and provenance corrections are in the

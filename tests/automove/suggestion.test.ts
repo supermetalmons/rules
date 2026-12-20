@@ -62,9 +62,40 @@ describe("packed automove suggestion", () => {
       expect(reply.winnerColor()).toBe("black");
     }
     for (const mode of ["fast", "normal", "pro"] as const) {
-      expect(expectLegalSourcePure(game, mode)).toBe("l7,4;l6,4");
+      expect(expectLegalSourcePure(game, mode)).toBe(
+        mode === "normal" ? "l7,4;l7,3" : "l7,4;l6,4",
+      );
     }
   }, 60_000);
+
+  it.each([
+    {
+      finish: "steal",
+      plies: 6,
+      fen: "3 3 w 0 0 0 0 0 11 n06a0xn02xxmn01/n06e0xn04/n05s0xn05/n07xxmn03/n03xxmn01xxmn05/y0xn10/n05d0Mn05/n05S0xn02Y0xn02/n05xxMn02xxMn02/n09D0xn01/n03E0xA0xn06",
+    },
+    {
+      finish: "assist",
+      plies: 5,
+      fen: "4 4 w 0 0 0 0 0 19 d0xn02y0xn07/n04xxmn06/n11/n09Y0xn01/n08e0xn02/n04s0xn01E0xxxMn02a0x/n07S0xn03/n11/xxMn07D0xn02/n02xxMA0xn07/n11",
+    },
+  ])(
+    "finishes a winning Spirit $finish in $plies moves",
+    ({ fen, plies }) => {
+      for (const mode of ["fast", "normal", "pro"] as const) {
+        const game = MonsGame.fromFen(fen, false);
+        if (game === undefined) throw new Error("Spirit fixture must parse");
+        for (let ply = 0; ply < plies; ply += 1) {
+          expect(game.activeColor).toBe("white");
+          const inputs = parseInputArrayFen(expectLegalSourcePure(game, mode));
+          if (inputs === undefined) throw new Error("Spirit move must parse");
+          expect(game.processInput(inputs, false, false).kind).toBe("events");
+        }
+        expect(game.winnerColor()).toBe("white");
+      }
+    },
+    60_000,
+  );
 
   it("keeps each preference legal and source-pure", () => {
     for (const preference of ["fast", "normal", "pro"] as const) {

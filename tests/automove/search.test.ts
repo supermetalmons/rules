@@ -162,12 +162,12 @@ describe("packed automove search", () => {
 
       expect(outcome).toEqual({
         move: 16_752_536,
-        score: 3_188,
+        score: 2_422,
         depth: 4,
-        nodes: 1_261,
+        nodes: 1_337,
         supported: true,
       });
-      expect(copyFrom).toHaveBeenCalledTimes(634);
+      expect(copyFrom).toHaveBeenCalledTimes(672);
     } finally {
       copyFrom.mockRestore();
     }
@@ -264,13 +264,13 @@ describe("packed automove search", () => {
     );
 
     expect(outcome).toEqual({
-      move: 16_695_768,
-      score: -11_421.5,
+      move: 16_729_832,
+      score: -11_370,
       depth: 7,
       nodes: 2_000_000,
       supported: true,
     });
-    expect(inputArrayFen(moveToInputs(outcome.move))).toBe("l5,4;l4,4");
+    expect(inputArrayFen(moveToInputs(outcome.move))).toBe("l8,5;l7,4");
     expect(
       game.fork().processInput(moveToInputs(outcome.move), false, false).kind,
     ).toBe("events");

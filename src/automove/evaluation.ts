@@ -5,6 +5,7 @@ import {
   TARGET_SCORE,
 } from "../engine/board/config.js";
 import {
+  BOMB_TARGETS,
   CENTER_ROW_DISTANCE,
   CONS_BOMB,
   DEMON_TARGETS,
@@ -48,6 +49,8 @@ import {
   emptyAfterSpiritMoves,
   hasMovableFreeRegularMana,
   manaMoveAllowed,
+  sameSquares,
+  spiritWalk,
   type FastPosition,
 } from "./state.js";
 import {
@@ -70,38 +73,16 @@ import {
 export const WIN_VALUE = 1_000_000;
 
 function learnedProResidual(position: FastPosition, numerators: Int16Array): number {
-  const leadingScore =
-    position.whiteScore > position.blackScore
-      ? position.whiteScore
-      : position.blackScore;
-  const phaseBase =
-    (leadingScore < TARGET_SCORE ? leadingScore : TARGET_SCORE - 1) * 605;
-  const locations = position.monLocations;
+  const leading = Math.max(position.whiteScore, position.blackScore);
+  let offset = Math.min(leading, TARGET_SCORE - 1) * MON_KIND_COUNT * BOARD_CELLS;
   let sum = 0;
-  const white0 = locations[0] ?? 0;
-  if (white0 >= 0) sum += numerators[phaseBase + white0] ?? 0;
-  const black0 = locations[1] ?? 0;
-  if (black0 >= 0) sum -= numerators[phaseBase + 120 - black0] ?? 0;
-  const kind1 = phaseBase + BOARD_CELLS;
-  const white1 = locations[2] ?? 0;
-  if (white1 >= 0) sum += numerators[kind1 + white1] ?? 0;
-  const black1 = locations[3] ?? 0;
-  if (black1 >= 0) sum -= numerators[kind1 + 120 - black1] ?? 0;
-  const kind2 = kind1 + BOARD_CELLS;
-  const white2 = locations[4] ?? 0;
-  if (white2 >= 0) sum += numerators[kind2 + white2] ?? 0;
-  const black2 = locations[5] ?? 0;
-  if (black2 >= 0) sum -= numerators[kind2 + 120 - black2] ?? 0;
-  const kind3 = kind2 + BOARD_CELLS;
-  const white3 = locations[6] ?? 0;
-  if (white3 >= 0) sum += numerators[kind3 + white3] ?? 0;
-  const black3 = locations[7] ?? 0;
-  if (black3 >= 0) sum -= numerators[kind3 + 120 - black3] ?? 0;
-  const kind4 = kind3 + BOARD_CELLS;
-  const white4 = locations[8] ?? 0;
-  if (white4 >= 0) sum += numerators[kind4 + white4] ?? 0;
-  const black4 = locations[9] ?? 0;
-  if (black4 >= 0) sum -= numerators[kind4 + 120 - black4] ?? 0;
+  for (let id = 0; id < MON_KIND_COUNT * COLOR_COUNT; id += COLOR_COUNT) {
+    const white = i32(position.monLocations, id);
+    const black = i32(position.monLocations, id + 1);
+    if (white >= 0) sum += numerators[offset + white] ?? 0;
+    if (black >= 0) sum -= numerators[offset + BOARD_CELLS - 1 - black] ?? 0;
+    offset += BOARD_CELLS;
+  }
   return sum * LEARNED_PRO_RESIDUAL_SCALE;
 }
 
@@ -118,17 +99,6 @@ const ATTACK_TABLES = new WeakMap<object, AttackTables>();
 // the lookup without touching the weak map on the hot path.
 let lastAttackSquares: ArrayLike<number> | undefined;
 let lastAttackTables: AttackTables | undefined;
-
-function sameSquareContent(
-  previous: ArrayLike<number> | undefined,
-  current: ArrayLike<number>,
-): boolean {
-  if (previous?.length !== current.length) return false;
-  for (let index = 0; index < current.length; index += 1) {
-    if (u8(previous, index) !== u8(current, index)) return false;
-  }
-  return true;
-}
 
 function buildAttackTables(squares: ArrayLike<number>): AttackTables {
   try {
@@ -193,14 +163,9 @@ function attackTablesFor(squares: ArrayLike<number>): AttackTables {
     lastAttackTables = cached;
     return cached;
   }
-  // Each selection call arrives with a fresh squares array - `fastSquaresForVariant` slices the
-  // canonical table and `FastPosition.reset` copies that slice again - so the identity caches
-  // above never hit across calls and the mystic table below was rebuilt every time. The tables
-  // are a pure function of the squares content, so one comparison stands in for the rebuild.
-  // This requires that a published squares array is never written in place: every writer
-  // allocates a fresh array, and an in-place edit would let one array donate stale tables to a
-  // different array whose content matches the edited state.
-  if (lastAttackTables !== undefined && sameSquareContent(lastAttackSquares, squares)) {
+  // Each selection copies the layout. Reusing the last table by content is safe
+  // because published squares arrays are never mutated in place.
+  if (lastAttackTables !== undefined && sameSquares(lastAttackSquares, squares)) {
     const reused = lastAttackTables;
     ATTACK_TABLES.set(squares, reused);
     lastAttackSquares = squares;
@@ -225,6 +190,8 @@ function estimatedAttackSteps(
   }
   const enemy = ownerColor ^ 1;
   const actionAvailable = enemy !== position.active || canUseAction(position);
+  const lastStep =
+    enemy === position.active ? MONS_MOVES_PER_TURN - position.monsMoves : -1;
   let best = UNREACHABLE_DISTANCE;
   const attackTables = attackTablesFor(position.squares);
 
@@ -233,23 +200,24 @@ function estimatedAttackSteps(
     if (index < 0) continue;
     const cell = cells[index] ?? 0;
     if (cellOccupancy(cell) !== OCC_MON) continue;
-    const consumable = cellConsumable(cell);
-    if (consumable === CONS_BOMB) {
-      const reach = chebyshev(index, at) - 3;
-      const steps = reach < 0 ? 0 : reach;
-      if (steps === 0) return 0;
-      if (steps < best) best = steps;
-      continue;
+    const bomb = cellConsumable(cell) === CONS_BOMB;
+    if (!bomb) {
+      if (!actionAvailable || guarded) continue;
+      if (kind !== KIND_MYSTIC && kind !== KIND_DEMON) continue;
+      if (cellCooldown(cell) !== 0 || cellMana(cell) !== 0) continue;
+      if (cellConsumable(cell) !== 0) continue;
     }
-    if ((kind !== KIND_MYSTIC && kind !== KIND_DEMON) || !actionAvailable) continue;
-    if (guarded) continue;
-    if (cellCooldown(cell) !== 0) continue;
-    if (consumable !== 0) continue;
-    if (cellMana(cell) !== 0) continue;
-    if (kind === KIND_MYSTIC) {
-      const steps = attackTables.mysticSteps[at * BOARD_CELLS + index] ?? 0;
+    if (bomb || kind === KIND_MYSTIC) {
+      const steps = bomb
+        ? Math.max(0, chebyshev(index, at) - 3)
+        : u8(attackTables.mysticSteps, at * BOARD_CELLS + index);
       if (steps === 0) return 0;
-      if (steps < best) best = steps;
+      if (steps >= best) continue;
+      const origins = bomb ? BOMB_TARGETS : MYSTIC_TARGETS;
+      if (steps === lastStep && !canActAfterWalk(position, index, at, steps, origins)) {
+        continue;
+      }
+      best = steps;
       continue;
     }
     const targetStart = attackTables.demonStarts[at] ?? 0;
@@ -257,47 +225,64 @@ function estimatedAttackSteps(
     for (let offset = 0; offset < targetCount; offset += 1) {
       const between = attackTables.demonBetween[targetStart + offset] ?? 0;
       if (between !== index && cells[between] !== 0) continue;
-      const steps = chebyshev(
-        index,
-        attackTables.demonOrigins[targetStart + offset] ?? 0,
-      );
+      const origin = i32(attackTables.demonOrigins, targetStart + offset);
+      const steps = chebyshev(index, origin);
       if (steps === 0) return 0;
-      if (steps < best) best = steps;
+      if (steps >= best) continue;
+      if (steps === lastStep && !hasMovableFreeRegularMana(position, index, origin)) {
+        continue;
+      }
+      best = steps;
     }
   }
   return best;
 }
 
-function spiritWalk(
+function canActAfterWalk(
   position: FastPosition,
-  spirit: number,
   from: number,
   to: number,
-  budget: number,
-  pushed: number,
-  landing: number,
-): number {
-  const distance = chebyshev(from, to);
-  if (distance <= 1 || distance > budget) return distance;
-  const start = i32(NEIGHBORS.starts, from);
-  const end = start + i32(NEIGHBORS.counts, from);
-  let best = budget + 1;
+  steps: number,
+  table: typeof MYSTIC_TARGETS,
+): boolean {
+  const start = i32(table.starts, to);
+  const end = start + i32(table.counts, to);
   for (let i = start; i < end; i += 1) {
-    const next = i32(NEIGHBORS.list, i);
+    const origin = i32(table.list, i);
+    if (chebyshev(from, origin) !== steps) continue;
+    if (!squareIsRegularForMovement(u8(position.squares, origin))) continue;
+    if (hasMovableFreeRegularMana(position, from, origin)) return true;
+  }
+  return false;
+}
+
+export function spiritApproachTarget(position: FastPosition, spirit: number): number {
+  if (position.manaMoves !== 0 || !canUseAction(position)) return -1;
+  const steps = MONS_MOVES_PER_TURN - position.monsMoves;
+  let target = -1;
+  let best = 0;
+  for (let i = 0; i < position.manaCount; i += 1) {
+    const index = i32(position.manaIndices, i);
+    const distance = u8(POOL_DISTANCE, index);
+    if (distance !== 1 && distance !== 2) continue;
+    const mana = cellMana(position.cells[index] ?? 0);
+    if (distance === 2 && mana !== position.active + 1) continue;
+    const walk = Math.abs(chebyshev(spirit, index) - 2);
     if (
-      next === landing ||
-      chebyshev(next, to) >= best - 1 ||
-      !emptyAfterSpiritMoves(position, next, spirit, pushed) ||
-      !squareIsRegularForMovement(position.squares[next] ?? 0)
+      walk > steps ||
+      (walk === steps &&
+        !canActAfterWalk(position, spirit, index, steps, SPIRIT_TARGETS))
     ) {
       continue;
     }
-    const length =
-      1 + spiritWalk(position, spirit, next, to, best - 2, pushed, landing);
-    if (length < best) best = length;
-    if (best === distance) break;
+    const priority =
+      manaScoreValue(mana, position.active) * (MONS_MOVES_PER_TURN + 1) - walk;
+    if (priority > best) {
+      best = priority;
+      target = index;
+    }
   }
-  return best;
+  return target;
 }
 
 // Masks index the original mana slots. Only an assist needs a landing square.
@@ -311,6 +296,7 @@ function spiritPlan(
   assists: number,
   pushed = 0,
   landing = -1,
+  lastStepMayEndTurn = position.monsMoves + steps === MONS_MOVES_PER_TURN,
 ): number {
   let best = 0;
   let ceiling = 0;
@@ -345,6 +331,7 @@ function spiritPlan(
       if (walk > steps) continue;
       if (
         steal &&
+        lastStepMayEndTurn &&
         landing < 0 &&
         walk > 0 &&
         walk === steps &&
@@ -375,6 +362,7 @@ function spiritPlan(
             nextAssists,
             pushed | bit,
             via,
+            lastStepMayEndTurn,
           );
         }
         if (points > best) best = points;
@@ -385,15 +373,12 @@ function spiritPlan(
   return best;
 }
 
-function spiritPoints(
+export function spiritActions(
   position: FastPosition,
   color: number,
-  steals: number,
-  assists: number,
+  spirit: number,
 ): number {
-  if (steals === 0 && assists === 0) return 0;
   const active = color === position.active;
-  const spirit = position.monLocations[KIND_SPIRIT * COLOR_COUNT + color] ?? -1;
   if (spirit < 0) return 0;
   const cell = position.cells[spirit] ?? 0;
   if (
@@ -404,10 +389,22 @@ function spiritPoints(
   ) {
     return 0;
   }
-  const actions = active
+  return active
     ? ACTIONS_PER_TURN - position.actionsUsed + (position.potions[color] ?? 0)
     : 1;
-  const steps = MONS_MOVES_PER_TURN - (active ? position.monsMoves : 0);
+}
+
+export function spiritPoints(
+  position: FastPosition,
+  color: number,
+  steals: number,
+  assists: number,
+  steps = MONS_MOVES_PER_TURN - (color === position.active ? position.monsMoves : 0),
+): number {
+  if (steals === 0 && assists === 0) return 0;
+  const spirit = position.monLocations[KIND_SPIRIT * COLOR_COUNT + color] ?? -1;
+  const actions = spiritActions(position, color, spirit);
+  if (actions === 0) return 0;
   // One assist plus two-point steals can reach the target even from zero.
   const limit = Math.min(actions, Math.ceil((TARGET_SCORE + 1) / 2));
   return spiritPlan(position, spirit, spirit, steps, limit, steals, assists);
@@ -702,7 +699,9 @@ export function evaluateWithTables(
         const row = (carrying ? THREAT_BUCKETS : 0) + bucket;
         if (threatSteps === 0) {
           value -= sign * (tables.threatImmediate[row] ?? 0);
-        } else if (threatSteps <= MONS_MOVES_PER_TURN) {
+        } else if (
+          threatSteps <= (color === position.active ? MONS_MOVES_PER_TURN : remaining)
+        ) {
           value -=
             sign * (tables.threatWalk[row * THREAT_WALK_STRIDE + threatSteps] ?? 0);
         }

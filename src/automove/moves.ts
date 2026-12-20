@@ -1,5 +1,6 @@
 import { canMoveManaForCounts, canMoveMonForCounts } from "../engine/rules/legality.js";
-import { TARGET_SCORE } from "../engine/board/config.js";
+import { MONS_MOVES_PER_TURN, TARGET_SCORE } from "../engine/board/config.js";
+import { spiritActions, spiritApproachTarget, spiritPoints } from "./evaluation.js";
 import {
   BOMB_TARGETS,
   CONS_BOMB,
@@ -15,6 +16,7 @@ import {
   MANA_SUPER,
   MON_KIND_COUNT,
   MYSTIC_TARGETS,
+  NEAREST_POOL,
   NEIGHBORS,
   OCC_CONS,
   OCC_MANA,
@@ -28,6 +30,7 @@ import {
   cellMonColor,
   cellMonKind,
   cellOccupancy,
+  chebyshev,
   damagingAttackCanComplete,
   i32,
   midpoint,
@@ -47,13 +50,19 @@ import {
   MOVE_BOMB,
   MOVE_DEMON,
   MOVE_MANA,
+  MOVE_MON,
   MOVE_MYSTIC,
   MOVE_SPIRIT,
   awakeAngelGuards,
   canUseAction,
   encodeMove,
+  hasMovableFreeRegularMana,
   manaMoveAllowed,
   manaStartsAllowed,
+  moveAux,
+  moveFrom,
+  moveTo,
+  moveType,
   type FastPosition,
 } from "./state.js";
 
@@ -61,6 +70,8 @@ import {
 export const MAX_MOVES = 704;
 
 const RAW_START_OPTION_FLAG = 0x4000_0000;
+export const TACTICAL_THRESHOLD = 1 << 15;
+const SCORE_KEY = 1 << 21;
 
 function encodeGeneratedMoves(count: number, hadRawStartOption: boolean): number {
   return hadRawStartOption ? count + RAW_START_OPTION_FLAG : count;
@@ -236,7 +247,7 @@ function generateMonMoves(
       }
       let key = 0;
       if (squareIsPool(square)) {
-        key += (1 << 21) + manaScoreValue(carriedMana, active) * (1 << 18);
+        key += SCORE_KEY + manaScoreValue(carriedMana, active) * (1 << 18);
       }
       if (targetOccupancy === OCC_MANA) {
         key += (1 << 16) + manaScoreValue(cellMana(target), active) * 512;
@@ -319,6 +330,8 @@ function generateMonMoves(
     return encodeGeneratedMoves(count, hadRawStartOption);
   }
 
+  const aim = kind === KIND_SPIRIT ? spiritApproachTarget(position, from) : -1;
+  const walk = aim < 0 ? 0 : Math.abs(chebyshev(from, aim) - 2);
   for (let offset = 0; offset < neighborCount; offset += 1) {
     const to = neighborList[neighborStart + offset] ?? 0;
     const target = cells[to] ?? 0;
@@ -342,7 +355,13 @@ function generateMonMoves(
       out[count] = moveBase | (to << 10) | (MOD_POTION << 24);
       count += 1;
     } else {
-      keys[count] = 0;
+      const closer = walk > 0 && Math.abs(chebyshev(to, aim) - 2) < walk;
+      keys[count] =
+        closer &&
+        (position.monsMoves + 1 < MONS_MOVES_PER_TURN ||
+          hasMovableFreeRegularMana(position, from, to))
+          ? 3_200
+          : 0;
       out[count] = moveBase | (to << 10) | (MOD_NONE << 24);
       count += 1;
     }
@@ -488,7 +507,7 @@ function generateSpiritMoves(
     const targetIsLooseMana = cellOccupancy(target) === OCC_MANA;
     const targetPoolDistance = u8(POOL_DISTANCE, to);
     const manaKeyBonus =
-      (1 << 21) + manaScoreValue(targetManaForKey, active) * (1 << 18);
+      SCORE_KEY + manaScoreValue(targetManaForKey, active) * (1 << 18);
     const destinationStart = i32(NEIGHBORS.starts, to);
     const destinationCount = i32(NEIGHBORS.counts, to);
     for (let index = 0; index < destinationCount; index += 1) {
@@ -502,7 +521,7 @@ function generateSpiritMoves(
         targetIsLooseMana &&
         advancesMana(position, destination, targetPoolDistance, active)
       ) {
-        key += (1 << 13) + (1 << 15);
+        key += (1 << 13) + TACTICAL_THRESHOLD;
       }
       if (optionCount === 2) {
         keys[count] = key;
@@ -568,37 +587,19 @@ function generateManaMoves(
   out: Int32Array,
   start: number,
   keys: Int32Array,
+  scoringOnly: boolean,
 ): number {
+  if (scoringOnly && u8(POOL_DISTANCE, from) !== 1) return start;
   let count = start;
   const neighborStart = i32(NEIGHBORS.starts, from);
   const neighborCount = i32(NEIGHBORS.counts, from);
   for (let offset = 0; offset < neighborCount; offset += 1) {
     const to = i32(NEIGHBORS.list, neighborStart + offset);
     const square = u8(position.squares, to);
+    const scoring = squareIsPool(square);
+    if (scoringOnly && !scoring) continue;
     if (!manaMoveAllowed(position, to)) continue;
-    keys[count] = squareIsPool(square) ? (1 << 21) + (1 << 18) : 16;
-    out[count] = encodeMove(MOVE_MANA, from, to, AUX_NONE, MOD_NONE);
-    count += 1;
-  }
-  return count;
-}
-
-function generateWinningManaMoves(
-  position: FastPosition,
-  from: number,
-  out: Int32Array,
-  start: number,
-  keys: Int32Array,
-): number {
-  let count = start;
-  if (u8(POOL_DISTANCE, from) !== 1) return count;
-  const neighborStart = i32(NEIGHBORS.starts, from);
-  const neighborCount = i32(NEIGHBORS.counts, from);
-  for (let offset = 0; offset < neighborCount; offset += 1) {
-    const to = i32(NEIGHBORS.list, neighborStart + offset);
-    const square = u8(position.squares, to);
-    if (!squareIsPool(square) || !manaMoveAllowed(position, to)) continue;
-    keys[count] = (1 << 21) + (1 << 18);
+    keys[count] = scoring ? SCORE_KEY + (1 << 18) : 16;
     out[count] = encodeMove(MOVE_MANA, from, to, AUX_NONE, MOD_NONE);
     count += 1;
   }
@@ -635,47 +636,33 @@ export function generateMoves(
       hasRawStartOption ||= generatedMovesHadRawStartOption(result);
     }
 
-    if (carriesItem) {
-      if (carriedConsumable === CONS_BOMB) {
-        const result = generateBombMoves(position, from, out, count, keys);
-        count = generatedMoveCount(result);
-        hasRawStartOption ||= generatedMovesHadRawStartOption(result);
-      }
-    } else {
-      const square = u8(position.squares, from);
-      if (square < SQ_MON_BASE && actionAvailable) {
-        if (kind === KIND_MYSTIC) {
-          const result = generateMysticMoves(position, from, out, count, keys);
-          count = generatedMoveCount(result);
-          hasRawStartOption ||= generatedMovesHadRawStartOption(result);
-        } else if (kind === KIND_DEMON) {
-          const result = generateDemonMoves(position, from, out, count, keys);
-          count = generatedMoveCount(result);
-          hasRawStartOption ||= generatedMovesHadRawStartOption(result);
-        } else if (kind === KIND_SPIRIT) {
-          const result = generateSpiritMoves(position, from, out, count, keys);
-          count = generatedMoveCount(result);
-          hasRawStartOption ||= generatedMovesHadRawStartOption(result);
-        }
+    let actions = count;
+    if (carriedConsumable === CONS_BOMB) {
+      actions = generateBombMoves(position, from, out, count, keys);
+    } else if (
+      !carriesItem &&
+      actionAvailable &&
+      u8(position.squares, from) < SQ_MON_BASE
+    ) {
+      if (kind === KIND_MYSTIC) {
+        actions = generateMysticMoves(position, from, out, count, keys);
+      } else if (kind === KIND_DEMON) {
+        actions = generateDemonMoves(position, from, out, count, keys);
+      } else if (kind === KIND_SPIRIT) {
+        actions = generateSpiritMoves(position, from, out, count, keys);
       }
     }
-
-    if (hasRawStartOption) rawMonStartCount += 1;
+    count = generatedMoveCount(actions);
+    if (hasRawStartOption || generatedMovesHadRawStartOption(actions))
+      rawMonStartCount += 1;
   }
 
-  if (manaStartsAllowed(position, rawMonStartCount)) {
-    const wanted = active + 1;
-    for (let slot = 0; slot < position.manaCount; slot += 1) {
-      const index = i32(position.manaIndices, slot);
-      const cell = u16(position.cells, index);
-      if (cellOccupancy(cell) !== OCC_MANA) continue;
-      if (cellMana(cell) !== wanted) continue;
-      count = generateManaMoves(position, index, out, count, keys);
-    }
-  } else if (
-    i32(position.freeMana, active) !== 0 &&
-    canMoveManaForCounts(position.firstTurn, position.manaMoves) &&
-    (active === 0 ? position.whiteScore : position.blackScore) + 1 >= TARGET_SCORE
+  const allMana = manaStartsAllowed(position, rawMonStartCount);
+  if (
+    allMana ||
+    (i32(position.freeMana, active) !== 0 &&
+      canMoveManaForCounts(position.firstTurn, position.manaMoves) &&
+      (active === 0 ? position.whiteScore : position.blackScore) + 1 >= TARGET_SCORE)
   ) {
     const wanted = active + 1;
     for (let slot = 0; slot < position.manaCount; slot += 1) {
@@ -683,7 +670,7 @@ export function generateMoves(
       const cell = u16(position.cells, index);
       if (cellOccupancy(cell) !== OCC_MANA) continue;
       if (cellMana(cell) !== wanted) continue;
-      count = generateWinningManaMoves(position, index, out, count, keys);
+      count = generateManaMoves(position, index, out, count, keys, !allMana);
     }
   }
 
@@ -693,4 +680,120 @@ export function generateMoves(
     );
   }
   return count;
+}
+
+export function generateFinishes(
+  position: FastPosition,
+  out: Int32Array,
+  keys: Int32Array,
+  monLimit?: number,
+): number {
+  const active = position.active;
+  const need =
+    TARGET_SCORE - (active === 0 ? position.whiteScore : position.blackScore);
+  const steps = (monLimit ?? MONS_MOVES_PER_TURN) - position.monsMoves;
+  const drainer = i32(position.monLocations, monId(KIND_DRAINER, active));
+  const spirit = i32(position.monLocations, monId(KIND_SPIRIT, active));
+  const setups = monLimit === undefined;
+  const pushes = spiritActions(position, active, spirit);
+  const actions = setups ? pushes : 0;
+  const carry = drainer < 0 ? 0 : cellMana(u16(position.cells, drainer));
+  let delivery =
+    carry !== 0 && u8(POOL_DISTANCE, drainer) <= steps + actions
+      ? manaScoreValue(carry, active)
+      : 0;
+  let availablePoints = delivery;
+  let step = 0;
+  let steals = 0;
+  let assists = 0;
+  let target = -1;
+  let push = 0;
+  const enemy = i32(position.monLocations, monId(KIND_DRAINER, active ^ 1));
+  const targets = position.manaCount + (actions > 0 && enemy >= 0 ? 1 : 0);
+  for (let i = 0; i < targets; i += 1) {
+    const loose = i < position.manaCount;
+    const index = loose ? i32(position.manaIndices, i) : enemy;
+    const mana = cellMana(u16(position.cells, index));
+    if (mana === 0) continue;
+    const own = mana === active + 1;
+    const points = manaScoreValue(mana, active);
+    const distance = u8(POOL_DISTANCE, index);
+    const canPush =
+      pushes > 0 &&
+      distance <= (setups ? actions : 1) + (own && loose ? 1 : 0) &&
+      chebyshev(spirit, index) <= steps + 2;
+    const canStep =
+      loose &&
+      own &&
+      distance === 1 &&
+      canMoveManaForCounts(position.firstTurn, position.manaMoves) &&
+      manaMoveAllowed(position, u8(NEAREST_POOL, index));
+    const canDeliver =
+      loose &&
+      drainer >= 0 &&
+      chebyshev(drainer, index) + distance <= steps + 2 * actions;
+    if (!canPush && !canStep && !canDeliver) continue;
+    availablePoints += points;
+    if (canDeliver) delivery = Math.max(delivery, points);
+    if (canStep) step = 1;
+    if (canPush && setups && points > push) {
+      target = index;
+      push = points;
+    }
+    if (!loose) continue;
+    if (own && distance === 2) assists |= 1 << i;
+    if (!own && distance === 1) steals |= 1 << i;
+  }
+  if (availablePoints < need) return 0;
+  const plan = spiritPoints(position, active, steals, step ? 0 : assists, steps);
+  push = Math.max(push, plan);
+  if (delivery + push + step < need) return 0;
+  const runner = push + step >= need ? spirit : drainer;
+  const pool = target >= 0 ? u8(NEAREST_POOL, target) : -1;
+  const blocked = pool >= 0 && isEnemyAwakeMon(u16(position.cells, pool), active);
+  const count = generateMoves(position, out, keys);
+  let write = 0;
+  for (let i = 0; i < count; i += 1) {
+    const move = i32(out, i);
+    const type = moveType(move);
+    const from = moveFrom(move);
+    const to = moveTo(move);
+    let key = i32(keys, i);
+    if (type === MOVE_MON && steps === 0) continue;
+    if (key < SCORE_KEY) {
+      if (type === MOVE_MON) {
+        const kind = cellMonKind(u16(position.cells, from));
+        const attacker = kind === KIND_DEMON || kind === KIND_MYSTIC;
+        if (blocked && attacker && chebyshev(to, pool) === 2) {
+          key = 1 << 17;
+        } else if (from === spirit && target >= 0) {
+          const priority = actions > 1 ? 1 << 16 : TACTICAL_THRESHOLD;
+          key = priority - Math.abs(chebyshev(to, target) - 2);
+        } else if (
+          from !== runner &&
+          !(actions > 0 && (from === spirit || from === drainer)) &&
+          !(setups && squareIsPool(u8(position.squares, from)))
+        ) {
+          continue;
+        }
+      } else if (setups && squareIsPool(u8(position.squares, to))) {
+        key = 1 << 17;
+      } else if (type === MOVE_SPIRIT) {
+        if (
+          runner === spirit &&
+          step === 0 &&
+          assists !== 0 &&
+          cellMana(u16(position.cells, to)) === active + 1 &&
+          u8(POOL_DISTANCE, moveAux(move)) === 1
+        ) {
+          key = 1 << 18;
+        } else if (actions > 0 && (key >= TACTICAL_THRESHOLD || to === drainer)) {
+          if (to === target) key += 1 << 18;
+        } else continue;
+      } else continue;
+    }
+    keys[write] = key;
+    out[write++] = move;
+  }
+  return write;
 }

@@ -47,7 +47,7 @@ type CorpusManifest = {
     readonly initialVariantStates: number;
     readonly retainedRegressionStates: number;
   };
-  readonly changesFromV19: {
+  readonly changesFromV20: {
     readonly fastObservations: number;
     readonly normalObservations: number;
     readonly proObservations: number;
@@ -61,9 +61,9 @@ type CorpusManifest = {
 };
 
 const EXPECTED_CHANGED_IDS = Object.freeze({
-  fast: [],
-  normal: ["initial-BentCenterManaRows"],
-  pro: ["retained-release"],
+  fast: ["retained-release"],
+  normal: ["initial-InnerWedgeManaRows", "retained-release"],
+  pro: ["initial-OffsetArcManaRows", "initial-AlternatingManaRows"],
 } satisfies Readonly<Record<Preference, readonly string[]>>);
 
 function archivedSuggestionKind(suggestion: ReturnType<Game["suggestMove"]>): number {
@@ -75,14 +75,18 @@ function archivedPlayResultKind(result: ReturnType<Game["playFen"]>): number {
 }
 
 const corpusDirectory = fileURLToPath(
-  new URL("../../test-data/automove-decisions/v20/", import.meta.url),
+  new URL("../../test-data/automove-decisions/v21/", import.meta.url),
 );
 const previousCorpusDirectory = fileURLToPath(
-  new URL("../../test-data/automove-decisions/v19/", import.meta.url),
+  new URL("../../test-data/automove-decisions/v20/", import.meta.url),
 );
 const manifest = JSON.parse(
   readFileSync(join(corpusDirectory, "manifest.json"), "utf8"),
 ) as CorpusManifest;
+const recordedGames = readFileSync(
+  new URL("../../test-data/complete-games/v1/complete-games.jsonl", import.meta.url),
+  "utf8",
+).split("\n");
 const corpusBytes = readFileSync(join(corpusDirectory, manifest.corpusFile));
 const states = corpusBytes
   .toString("utf8")
@@ -113,14 +117,13 @@ describe("automove decision corpus", () => {
   it.each([
     { gameNumber: 248, plies: 128, white: 4, black: 1, target: 5 },
     { gameNumber: 265, plies: 69, white: 2, black: 2, target: 4 },
+    { gameNumber: 560, plies: 83, white: 3, black: 4, target: 5 },
+    { gameNumber: 772, plies: 54, white: 3, black: 0, target: 5 },
+    { gameNumber: 1238, plies: 138, white: 4, black: 3, target: 5 },
   ])(
-    "Fast reaches $target points this turn in game $gameNumber",
+    "reaches $target points this turn in game $gameNumber",
     ({ gameNumber, plies, white, black, target }) => {
-      const games = new URL(
-        "../../test-data/complete-games/v1/complete-games.jsonl",
-        import.meta.url,
-      );
-      const line = readFileSync(games, "utf8").split("\n")[gameNumber - 1];
+      const line = recordedGames[gameNumber - 1];
       if (!line) throw new Error(`missing game ${gameNumber}`);
       const { gameVariant, turns } = JSON.parse(line) as {
         gameVariant: GameVariant;
@@ -132,18 +135,21 @@ describe("automove decision corpus", () => {
       }
       expect(game.scores).toEqual({ white, black });
       expect(game.activeColor).toBe("white");
-      const turn = game.turnNumber;
-      while (game.turnNumber === turn && !game.winner) {
-        expect(game.playFen(game.suggestMove("fast")?.inputFen ?? "").kind).toBe(
-          "complete",
-        );
+      for (const mode of PREFERENCES) {
+        const replay = Game.fromFen(game.toFen());
+        if (!replay) throw new Error("recorded position must parse");
+        while (replay.turnNumber === game.turnNumber && !replay.winner) {
+          const move = replay.suggestMove(mode);
+          expect(replay.playFen(move?.inputFen ?? "").kind, mode).toBe("complete");
+        }
+        expect(replay.scores.white, mode).toBeGreaterThanOrEqual(target);
+        if (target === 5) expect(replay.winner, mode).toBe("white");
       }
-      expect(game.scores.white).toBeGreaterThanOrEqual(target);
-      if (target === 5) expect(game.winner).toBe("white");
     },
+    180_000,
   );
 
-  it("validates the v20 manifest and corpus identity", () => {
+  it("validates the v21 manifest and corpus identity", () => {
     const ids = states.map((state) => state.id);
     const initialStates = states.filter(
       (state) => state.source.kind === "initial-variant",
@@ -154,7 +160,7 @@ describe("automove decision corpus", () => {
 
     expect(manifest).toMatchObject({
       schemaVersion: 1,
-      corpusVersion: "automove-decisions-v20",
+      corpusVersion: "automove-decisions-v21",
       description: expect.any(String),
       fixedClockNowMs: 0,
       corpusFile: "decisions.jsonl",
@@ -164,20 +170,20 @@ describe("automove decision corpus", () => {
         initialVariantStates: 12,
         retainedRegressionStates: 1,
       },
-      changesFromV19: {
-        fastObservations: 0,
-        normalObservations: 1,
-        proObservations: 1,
+      changesFromV20: {
+        fastObservations: 1,
+        normalObservations: 2,
+        proObservations: 2,
       },
       candidate: {
         sourceTreeSha256:
-          "86022b62fd9a08ae53ddc5989129a6e7059211dc1825893827681040a5f2f492",
+          "74940e6746437597a051c130cbfd211dfe56bd0cd12bddc96ac846f751c677f2",
         publicBundleSha256:
-          "1707013ded1ad96e01bef2b1c35d64f8ae1cef071645170de6fe96e3db76d92f",
+          "927e4558c9ae34ccd7dfc22d3fc57468ee9bde4c877b2d79d818aa0ebb0da099",
         baselineBundleSha256:
-          "f843083814ca850e282325c68eed9a87d0082d6ce9e9a7882cba9769cc42fa36",
+          "8978608b5db7a3893134ffc570be90a96cf7d4940b9775bde13b2a3cf6bf1569",
         matchRunnerSha256:
-          "4bceb5ee531e1896ddcef7d9bfd31cbaf9fe568959ade13966a8625584cf5727",
+          "6e848350f94817545483aefa4fa7152cb1345cfe405b910b1904f941245472b0",
       },
     });
     expect(corpusBytes.byteLength).toBe(manifest.corpusBytes);
@@ -204,7 +210,7 @@ describe("automove decision corpus", () => {
     ).toBe(true);
   });
 
-  it("pins the exact v19-to-v20 observation delta", () => {
+  it("pins the exact v20-to-v21 observation delta", () => {
     expect(
       states.map(({ id, variant, source, fen }) => ({
         id,
@@ -242,9 +248,9 @@ describe("automove decision corpus", () => {
 
     expect(changedIds).toEqual(EXPECTED_CHANGED_IDS);
     expect(Object.values(changedIds).map((ids) => ids.length)).toEqual([
-      manifest.changesFromV19.fastObservations,
-      manifest.changesFromV19.normalObservations,
-      manifest.changesFromV19.proObservations,
+      manifest.changesFromV20.fastObservations,
+      manifest.changesFromV20.normalObservations,
+      manifest.changesFromV20.proObservations,
     ]);
   });
 
