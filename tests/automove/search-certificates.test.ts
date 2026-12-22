@@ -135,6 +135,22 @@ describe("packed search result certificates", () => {
   });
 
   it.each(["fast", "normal", "pro"] as const)(
+    "keeps an unverified win below the terminal band and plans when possible in %s",
+    (mode) => {
+      const tactical = search(OMITTED_MANA_DEFENSE_FEN, mode, 20_480);
+      expect(tactical.nodes).toBe(20_480);
+      expect(tactical.score).toBeLessThan(WIN_VALUE - MAX_PLY);
+
+      const { maxNodes } = PACKED_SELECTION_PROFILES[mode].limits;
+      const outcome = search(OMITTED_MANA_DEFENSE_FEN, mode, maxNodes);
+      expect(outcome.nodes).toBeGreaterThan(maxNodes / 8);
+      expect(outcome.depth).toBe(1);
+      expect(outcome.score).toBeLessThan(WIN_VALUE - MAX_PLY);
+    },
+    15_000,
+  );
+
+  it.each(["fast", "normal", "pro"] as const)(
     "retains a same-turn terminal scout only after its proof completes in %s",
     (mode) => {
       const boundary = mode === "pro" ? 200 : 210;
@@ -167,11 +183,25 @@ describe("packed search result certificates", () => {
     },
   );
 
-  it("rejects a terminal scout that skipped replies through selective pruning", () => {
-    const outcome = search(SELECTIVE_SCOUT_FEN, "fast", 6_755);
-    expect(inputArrayFen(moveToInputs(outcome.move))).toBe("l1,9;l1,10");
-    expect(outcome.score).toBeLessThan(WIN_VALUE - MAX_PLY);
-    expect(outcome.depth).toBe(2);
+  it("keeps a played win after pruning a different branch of the same turn", () => {
+    const before = search(SELECTIVE_SCOUT_FEN, "fast", 6_719);
+    expect(inputArrayFen(moveToInputs(before.move))).toBe("l1,9;l1,10");
+    expect(before.score).toBeLessThan(WIN_VALUE - MAX_PLY);
+    expect(before.depth).toBe(2);
+
+    const result = search(SELECTIVE_SCOUT_FEN, "fast", 6_720);
+    expect(result.score).toBe(WIN_VALUE - 2);
+    expect(result.depth).toBe(3);
+    const { game } = loaded(SELECTIVE_SCOUT_FEN);
+    const player = game.activeColor;
+    const first = inputArrayFen(moveToInputs(result.move));
+    for (const step of [first, "l2,8;l0,10", "l1,9;l0,10"]) {
+      const input = parseInputArrayFen(step);
+      if (!input) throw new Error("winning move must parse");
+      expect(game.activeColor).toBe(player);
+      expect(game.processInput(input, false, false).kind).toBe("events");
+    }
+    expect(game.winnerColor()).toBe(player);
   });
 
   it("keeps the incumbent when a nonterminal half-point scout cannot finish re-search", () => {
@@ -227,14 +257,28 @@ describe("packed search result certificates", () => {
   );
 
   it.each([
-    { phase: "winning scout", fen: TIMED_CERTIFICATE_FEN, check: 16, nodes: 34_220 },
+    {
+      phase: "winning scout",
+      fen: TIMED_CERTIFICATE_FEN,
+      maxDepth: 9,
+      check: 16,
+      nodes: 34_220,
+    },
+    {
+      phase: "pool delivery with two Spirit pushes",
+      fen: "3 2 w 0 0 0 1 0 17 n01xxmn04a0xn03d0x/n11/n06xxmn04/n02xxmy0xn07/n04xxms0xn02D0Un02/n11/n06A0xn03e0x/n04xxMn01xxMn04/n02xxMn08/n03E0xn07/n06S0xY0xn03",
+      maxDepth: 40,
+      check: 1,
+      nodes: 2_376,
+    },
     {
       phase: "same-turn finish",
       fen: "2 3 b 1 0 2 0 1 12 n07e0xn03/n11/n03s0xn03xxmn03/n02y0xn02a0xn05/n03xxmn01xxmn05/n07xxmn01Y0xn01/n06S0xn04/n02d0Mn08/n06xxMn04/n09D0Mn01/n03E0xA0xn06",
+      maxDepth: 40,
       check: 1,
       nodes: 2_049,
     },
-  ])("honors the deadline just before a $phase", ({ fen, check, nodes }) => {
+  ])("honors the deadline just before a $phase", ({ fen, maxDepth, check, nodes }) => {
     const profile = PACKED_SELECTION_PROFILES.fast;
     const outcomes = [check, check + 1].map((stopAtCheck) => {
       const { searcher } = loaded(fen);
@@ -245,7 +289,7 @@ describe("packed search result certificates", () => {
       );
       let checks = 0;
       const outcome = searcher.search(
-        { ...profile.limits, maxNodes: 100_000 },
+        { ...profile.limits, maxDepth, maxNodes: 100_000 },
         () => ++checks === stopAtCheck,
         profile.weights,
       );
@@ -259,7 +303,8 @@ describe("packed search result certificates", () => {
     expect(before.outcome.score).toBeLessThan(WIN_VALUE - MAX_PLY);
     expect(after.checks).toBe(check);
     expect(after.outcome.score).toBeGreaterThanOrEqual(WIN_VALUE - MAX_PLY);
-    expect(after.outcome.depth).toBeGreaterThan(before.outcome.depth);
+    expect(after.outcome.depth).toBe(WIN_VALUE - after.outcome.score + 1);
+    expect(after.outcome.move).not.toBe(before.outcome.move);
     expect(after.outcome.nodes).toBe(nodes);
   });
 });

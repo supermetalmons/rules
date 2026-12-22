@@ -2,16 +2,14 @@ import { Consumable, Modifier, type Mana } from "../api/types.js";
 import {
   MON_KIND_IDS,
   colorId,
+  itemConsumable,
   itemMana,
   itemMon,
   type Input,
 } from "../engine/model/domain.js";
 import type { MonsGame } from "../engine/game/mons-game.js";
 import { BOARD_CELLS, fromLocationIndex } from "../engine/board/geometry.js";
-import {
-  isFastWorkspaceAllocationFailure,
-  rethrowFastWorkspaceAllocation,
-} from "./allocation.js";
+import { isFastWorkspaceAllocationFailure, allocateWorkspace } from "./allocation.js";
 import {
   CONS_BOMB,
   CONS_BOTH,
@@ -73,64 +71,34 @@ export function tryLoadPosition(
     return false;
   }
 
-  let seenMons: Uint8Array;
   try {
-    seenMons = new Uint8Array(position.monLocations.length);
-  } catch (error) {
-    if (error instanceof RangeError) return false;
-    throw error;
-  }
-  let manaCount = 0;
-  for (const item of game.board.items) {
-    if (item === undefined) continue;
-    if (itemMana(item) !== undefined) {
-      manaCount += 1;
-      if (manaCount > position.manaIndices.length) return false;
-    }
-    const mon = itemMon(item);
-    if (mon === undefined) continue;
-    const id = monId(MON_KIND_IDS[mon.kind], colorId(mon.color));
-    if (seenMons[id] !== 0) return false;
-    seenMons[id] = 1;
-  }
-
-  try {
-    loadPosition(position, game);
+    return loadPosition(position, game);
   } catch (error) {
     if (isFastWorkspaceAllocationFailure(error)) return false;
     throw error;
   }
-  return true;
 }
 
-function loadPosition(position: FastPosition, game: MonsGame): void {
-  let cells: Uint16Array;
-  try {
-    cells = new Uint16Array(BOARD_CELLS);
-  } catch (error) {
-    rethrowFastWorkspaceAllocation(error);
-  }
+function loadPosition(position: FastPosition, game: MonsGame): boolean {
+  const cells = allocateWorkspace(() => new Uint16Array(BOARD_CELLS));
+  const seen = allocateWorkspace(() => new Uint8Array(position.monLocations.length));
+  let manaCount = 0;
   const items = game.board.items;
   for (let index = 0; index < BOARD_CELLS; index += 1) {
     const item = items[index];
     if (item === undefined) continue;
-    switch (item.kind) {
-      case "mon":
-        cells[index] = fastMonCellFromMon(item.mon, 0, 0);
-        break;
-      case "mana":
-        cells[index] = makeManaCell(manaCode(item.mana));
-        break;
-      case "mon-with-mana":
-        cells[index] = fastMonCellFromMon(item.mon, manaCode(item.mana), 0);
-        break;
-      case "mon-with-consumable":
-        cells[index] = fastMonCellFromMon(item.mon, 0, consumableCode(item.consumable));
-        break;
-      case "consumable":
-        cells[index] = makeConsumableCell(consumableCode(item.consumable));
-        break;
-    }
+    const mon = itemMon(item);
+    const carried = itemMana(item);
+    const token = itemConsumable(item);
+    const mana = carried ? manaCode(carried) : 0;
+    const consumable = token === undefined ? 0 : consumableCode(token);
+    if (mana && ++manaCount > position.manaIndices.length) return false;
+    if (mon) {
+      const id = monId(MON_KIND_IDS[mon.kind], colorId(mon.color));
+      if (seen[id] !== 0) return false;
+      seen[id] = 1;
+      cells[index] = fastMonCellFromMon(mon, mana, consumable);
+    } else cells[index] = mana ? makeManaCell(mana) : makeConsumableCell(consumable);
   }
   position.reset({
     cells,
@@ -144,13 +112,11 @@ function loadPosition(position: FastPosition, game: MonsGame): void {
     potions: [game.whitePotionsCount, game.blackPotionsCount],
     firstTurn: game.isFirstTurn(),
   });
+  return true;
 }
 
 function locationInput(index: number): Input {
-  return {
-    kind: "location",
-    location: fromLocationIndex(index),
-  };
+  return { kind: "location", location: fromLocationIndex(index) };
 }
 
 function modifierInput(modifier: number): Input {
@@ -163,9 +129,7 @@ function modifierInput(modifier: number): Input {
 export function moveToInputs(move: number): Input[] {
   const type = moveType(move);
   const inputs: Input[] = [locationInput(moveFrom(move)), locationInput(moveTo(move))];
-  if (type === MOVE_SPIRIT) {
-    inputs.push(locationInput(moveAux(move)));
-  } else if (type === MOVE_DEMON && moveAux(move) !== AUX_NONE) {
+  if (type === MOVE_SPIRIT || (type === MOVE_DEMON && moveAux(move) !== AUX_NONE)) {
     inputs.push(locationInput(moveAux(move)));
   }
   const modifier = moveModifier(move);

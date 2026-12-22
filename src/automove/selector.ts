@@ -9,26 +9,16 @@ import {
   DEFAULT_WEIGHTS,
   LEARNED_PRO_WEIGHTS,
   NORMAL_WEIGHTS,
+  type EvalWeights,
 } from "./evaluation-weights.js";
 import { FastSearcher } from "./search.js";
-import {
-  DEFAULT_TUNING,
-  type SearchLimits,
-  type SearchTuning,
-} from "./search-tuning.js";
+import { DEFAULT_TUNING, type SearchTuning } from "./search-tuning.js";
 import { FastPosition } from "./state.js";
 
-type WeakFastSearcher = {
-  deref(): FastSearcher | undefined;
-};
-
-type WeakRefGlobal = {
-  readonly WeakRef?: new (target: FastSearcher) => WeakFastSearcher;
-};
-
 export type AutomoveClock = () => number;
-
 export type AutomovePreference = "fast" | "normal" | "pro";
+type SearcherRef = { deref(): FastSearcher | undefined };
+type WeakRefGlobal = { WeakRef?: new (target: FastSearcher) => SearcherRef };
 
 export const NORMAL_SEARCH_TUNING = Object.freeze({
   ...DEFAULT_TUNING,
@@ -45,34 +35,20 @@ export const FAST_SEARCH_TUNING = Object.freeze({
   winsNextTurnThreat: 2500,
 }) satisfies SearchTuning;
 
+function profile(
+  budgetMs: number,
+  maxNodes: number,
+  weights: EvalWeights,
+  tuning: SearchTuning,
+) {
+  const limits = Object.freeze({ maxDepth: 40, maxNodes, tuning });
+  return Object.freeze({ budgetMs, weights, limits });
+}
+
 export const PACKED_SELECTION_PROFILES = Object.freeze({
-  fast: Object.freeze({
-    budgetMs: 50,
-    weights: DEFAULT_WEIGHTS,
-    limits: Object.freeze({
-      maxDepth: 40,
-      maxNodes: 39_936,
-      tuning: FAST_SEARCH_TUNING,
-    }) satisfies SearchLimits,
-  }),
-  normal: Object.freeze({
-    budgetMs: 150,
-    weights: NORMAL_WEIGHTS,
-    limits: Object.freeze({
-      maxDepth: 40,
-      maxNodes: 184_000,
-      tuning: NORMAL_SEARCH_TUNING,
-    }) satisfies SearchLimits,
-  }),
-  pro: Object.freeze({
-    budgetMs: 650,
-    weights: LEARNED_PRO_WEIGHTS,
-    limits: Object.freeze({
-      maxDepth: 40,
-      maxNodes: 2_000_000,
-      tuning: DEFAULT_TUNING,
-    }) satisfies SearchLimits,
-  }),
+  fast: profile(50, 39_936, DEFAULT_WEIGHTS, FAST_SEARCH_TUNING),
+  normal: profile(150, 184_000, NORMAL_WEIGHTS, NORMAL_SEARCH_TUNING),
+  pro: profile(650, 2_000_000, LEARNED_PRO_WEIGHTS, DEFAULT_TUNING),
 });
 
 type PackedSelectionResult =
@@ -91,17 +67,13 @@ function readClock(clock: AutomoveClock): number {
   return now;
 }
 
-function weakRefConstructor(): WeakRefGlobal["WeakRef"] {
-  return (globalThis as unknown as WeakRefGlobal).WeakRef;
-}
-
 class FastSearcherPool {
-  #idle: WeakFastSearcher | undefined;
+  #idle: SearcherRef | undefined;
 
   public run<Result>(
     operation: (searcher: FastSearcher) => Result,
   ): Result | typeof FAST_WORKSPACE_ALLOCATION_FAILED {
-    const WeakRef = weakRefConstructor();
+    const WeakRef = (globalThis as WeakRefGlobal).WeakRef;
     let searcher = WeakRef === undefined ? undefined : this.#idle?.deref();
     if (searcher === undefined) {
       try {

@@ -339,6 +339,7 @@ export async function assertPackageConsumer({
       return result.outputFiles[0].text;
     };
 
+    const classicOpening = "l10,4;l9,4";
     const browserDataset = {};
     runInNewContext(await bundleForBrowser("browser.ts"), {
       document: { body: { dataset: browserDataset } },
@@ -352,7 +353,7 @@ export async function assertPackageConsumer({
     );
     assert.equal(
       browserDataset.suggestion,
-      "l10,5;l9,5",
+      classicOpening,
       "browser Pro suggestion diverged from the current opening decision",
     );
     assert.equal(
@@ -360,10 +361,10 @@ export async function assertPackageConsumer({
       "complete",
       "browser Pro suggestion was not applicable",
     );
-    assert.notEqual(
+    assert.equal(
       browserDataset.packedSuggestion,
-      "",
-      "browser Fast produced no opening move without WeakRef",
+      classicOpening,
+      "browser Fast suggestion diverged from the current opening decision",
     );
     assert.equal(
       browserDataset.packedPreviewKind,
@@ -399,7 +400,7 @@ export async function assertPackageConsumer({
     );
     assert.equal(
       workerMessage?.suggestion,
-      "l10,5;l9,5",
+      classicOpening,
       "worker Pro suggestion diverged from the current opening decision",
     );
     assert.equal(
@@ -407,10 +408,10 @@ export async function assertPackageConsumer({
       "complete",
       "worker Pro suggestion was not applicable",
     );
-    assert.notEqual(
+    assert.equal(
       workerMessage?.packedSuggestion,
-      "",
-      "worker Normal produced no opening move without WeakRef",
+      classicOpening,
+      "worker Normal suggestion diverged from the current opening decision",
     );
     assert.equal(
       workerMessage?.packedPreviewKind,

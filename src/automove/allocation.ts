@@ -10,3 +10,11 @@ export function rethrowFastWorkspaceAllocation(error: unknown): never {
   if (error instanceof RangeError) throw FAST_WORKSPACE_ALLOCATION_FAILED;
   throw error;
 }
+
+export function allocateWorkspace<T>(create: () => T): T {
+  try {
+    return create();
+  } catch (error) {
+    rethrowFastWorkspaceAllocation(error);
+  }
+}

@@ -1,7 +1,7 @@
 import { BOARD_CELLS } from "../engine/board/geometry.js";
 import { ACTIONS_PER_TURN } from "../engine/board/config.js";
 import { colorId } from "../engine/model/domain.js";
-import { rethrowFastWorkspaceAllocation } from "./allocation.js";
+import { allocateWorkspace } from "./allocation.js";
 import {
   canMoveManaForCounts,
   canMoveMonForCounts,
@@ -79,9 +79,11 @@ export function encodeMove(
   return type | (from << 3) | (to << 10) | (aux << 17) | (modifier << 24);
 }
 
-export function moveType(move: number): number {
-  return move & 7;
-}
+export const moveType = (move: number) => move & 7;
+export const moveFrom = (move: number) => (move >> 3) & 127;
+export const moveTo = (move: number) => (move >> 10) & 127;
+export const moveAux = (move: number) => (move >> 17) & 127;
+export const moveModifier = (move: number) => (move >> 24) & 3;
 
 export function sameSquares(
   previous: ArrayLike<number> | undefined,
@@ -93,22 +95,6 @@ export function sameSquares(
     if (u8(previous, index) !== u8(current, index)) return false;
   }
   return true;
-}
-
-export function moveFrom(move: number): number {
-  return (move >> 3) & 127;
-}
-
-export function moveTo(move: number): number {
-  return (move >> 10) & 127;
-}
-
-export function moveAux(move: number): number {
-  return (move >> 17) & 127;
-}
-
-export function moveModifier(move: number): number {
-  return (move >> 24) & 3;
 }
 
 type FastArrayView = ArrayLike<number> & Iterable<number>;
@@ -126,28 +112,23 @@ export type FastPositionSnapshot = {
   readonly firstTurn: boolean;
 };
 
-export type FastPosition = {
-  readonly cells: FastArrayView;
-  readonly squares: FastArrayView;
-  readonly monLocations: FastArrayView;
-  readonly freeMana: FastArrayView;
-  readonly manaIndices: FastArrayView;
-  readonly manaCount: number;
-  readonly manaRevisions: object;
-  readonly manaRevision: number;
-  readonly whiteScore: number;
-  readonly blackScore: number;
-  readonly active: number;
-  readonly monsMoves: number;
-  readonly manaMoves: number;
-  readonly actionsUsed: number;
-  readonly potions: FastArrayView;
-  readonly firstTurn: boolean;
-  readonly hashLo: number;
-  readonly hashHi: number;
-  copyFrom(other: FastPosition): void;
-  reset(snapshot: FastPositionSnapshot): void;
-};
+declare const packedPosition: unique symbol;
+
+export type FastPosition = FastPositionSnapshot &
+  Readonly<{
+    [packedPosition]: true;
+    cells: FastArrayView & Pick<Uint16Array, "indexOf">;
+    monLocations: FastArrayView;
+    freeMana: FastArrayView;
+    manaIndices: FastArrayView;
+    manaCount: number;
+    manaRevisions: object;
+    manaRevision: number;
+    hashLo: number;
+    hashHi: number;
+    copyFrom(other: FastPosition): void;
+    reset(snapshot: FastPositionSnapshot): void;
+  }>;
 
 function validateArrayLength(
   values: FastArrayView,
@@ -160,6 +141,7 @@ function validateArrayLength(
 }
 
 class MutableFastPosition implements FastPosition {
+  declare readonly [packedPosition]: true;
   private readonly storage = new Int32Array(PACKED_POSITION_WORDS);
   public readonly cells = new Uint16Array(this.storage.buffer, 0, BOARD_CELLS);
   public squares: Uint8Array = new Uint8Array(BOARD_CELLS);
@@ -214,12 +196,7 @@ class MutableFastPosition implements FastPosition {
     validateArrayLength(snapshot.squares, BOARD_CELLS, "squares");
     validateArrayLength(snapshot.potions, COLOR_COUNT, "potions");
 
-    let squares: Uint8Array;
-    try {
-      squares = new Uint8Array(snapshot.squares);
-    } catch (error) {
-      rethrowFastWorkspaceAllocation(error);
-    }
+    const squares = allocateWorkspace(() => new Uint8Array(snapshot.squares));
     let looseManaCount = 0;
     for (let index = 0; index < BOARD_CELLS; index += 1) {
       const cell = u16(snapshot.cells, index);
@@ -646,14 +623,14 @@ export function manaMoveAllowed(position: FastPosition, destination: number): bo
   );
 }
 
-export function spiritWalk(
+export function walkDistance(
   position: FastPosition,
-  spirit: number,
   from: number,
   to: number,
   budget: number,
-  pushed: number,
-  landing: number,
+  vacated = from,
+  pushed = 0,
+  landing = -1,
 ): number {
   const distance = chebyshev(from, to);
   if (distance <= 1 || distance > budget) return distance;
@@ -665,13 +642,13 @@ export function spiritWalk(
     if (
       next === landing ||
       chebyshev(next, to) >= best - 1 ||
-      !emptyAfterSpiritMoves(position, next, spirit, pushed) ||
+      !emptyAfterSpiritMoves(position, next, vacated, pushed) ||
       !squareIsRegularForMovement(position.squares[next] ?? 0)
     ) {
       continue;
     }
     const length =
-      1 + spiritWalk(position, spirit, next, to, best - 2, pushed, landing);
+      1 + walkDistance(position, next, to, best - 2, vacated, pushed, landing);
     if (length < best) best = length;
     if (best === distance) break;
   }

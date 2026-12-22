@@ -139,6 +139,12 @@ const protectedFiles = Object.freeze({
     "ae4f423bfd3da9ffc8d72e5a7346a6ffd36c13577a6f6f3552aad9864436c8ba",
   "test-data/automove-decisions/v21/manifest.json":
     "6a908e14b87a87d5f24ecf17e9afd36aaf9275ba55f6996ed69d453a2f2451d1",
+  "test-data/automove-decisions/v22/README.md":
+    "dc119491c4f8994ce2fcccd39dea06776dc47338d8fd2072a8781a2abc6f63e2",
+  "test-data/automove-decisions/v22/decisions.jsonl":
+    "734031ea582b8936b1cf686c441078fa5f215c55d6caeffaafe2e1c6dd3cae01",
+  "test-data/automove-decisions/v22/manifest.json":
+    "4d84da09cd609a245f4069b3ed55307ef1fcb29658ba3c9aa3882e442a90308b",
 });
 
 const protectedDirectories = Object.freeze(

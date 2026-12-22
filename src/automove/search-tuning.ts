@@ -5,23 +5,7 @@ export const MAX_PLY = 48;
 export const MAX_SEARCH_DEPTH = MAX_PLY - 2;
 export const MAX_NONTERMINAL_SCORE = WIN_VALUE - MAX_PLY - 1;
 
-export type SearchTuning = {
-  readonly lateMoveReduction: boolean;
-  readonly lateMoveIndex: number;
-  readonly lateMoveDeepIndex: number;
-  readonly moveCountPruning: boolean;
-  readonly moveCountDepth: number;
-  readonly moveCountBase: number;
-  readonly moveCountFactor: number;
-  readonly futilityMargin: number;
-  readonly aspirationDelta: number;
-  readonly aspirationMinDepth: number;
-  readonly winsNextTurnThreat: number;
-};
-
-export type NormalizedSearchTuning = SearchTuning;
-
-export const DEFAULT_TUNING: NormalizedSearchTuning = Object.freeze({
+const defaults = {
   lateMoveReduction: true,
   lateMoveIndex: 3,
   lateMoveDeepIndex: 8,
@@ -33,7 +17,11 @@ export const DEFAULT_TUNING: NormalizedSearchTuning = Object.freeze({
   aspirationDelta: 0,
   aspirationMinDepth: 3,
   winsNextTurnThreat: 0,
-});
+};
+
+export const DEFAULT_TUNING = Object.freeze(defaults);
+export type SearchTuning = typeof DEFAULT_TUNING;
+export type NormalizedSearchTuning = SearchTuning;
 
 export type SearchLimits = {
   readonly maxDepth: number;
@@ -41,11 +29,7 @@ export type SearchLimits = {
   readonly tuning?: SearchTuning;
 };
 
-type NormalizedSearchLimits = {
-  readonly maxDepth: number;
-  readonly maxNodes: number;
-  readonly tuning: NormalizedSearchTuning;
-};
+type NormalizedSearchLimits = Required<SearchLimits>;
 
 const NORMALIZED_LIMITS_MEMO = new WeakMap<object, NormalizedSearchLimits>();
 
@@ -94,61 +78,37 @@ function normalizeSearchTuning(tuning: unknown): NormalizedSearchTuning {
     throw new TypeError("fast search tuning must be an object");
   }
   const values = tuning as Readonly<Record<string, unknown>>;
+
+  function flag(key: keyof SearchTuning): boolean {
+    const value = values[key];
+    if (typeof value !== "boolean")
+      throw new TypeError(`tuning.${key} must be a boolean`);
+    return value;
+  }
+
+  function integer(key: keyof SearchTuning, maximum: number): number {
+    const value = values[key];
+    if (typeof value !== "number")
+      throw new TypeError(`tuning.${key} must be a number`);
+    if (!Number.isSafeInteger(value) || value < 0 || value > maximum) {
+      throw new RangeError(
+        `tuning.${key} must be a safe integer from 0 through ${maximum}`,
+      );
+    }
+    return value;
+  }
+
   return Object.freeze({
-    lateMoveReduction: normalizedTuningBoolean(values, "lateMoveReduction"),
-    lateMoveIndex: normalizedTuningInteger(values, "lateMoveIndex", MAX_MOVES),
-    lateMoveDeepIndex: normalizedTuningInteger(values, "lateMoveDeepIndex", MAX_MOVES),
-    moveCountPruning: normalizedTuningBoolean(values, "moveCountPruning"),
-    moveCountDepth: normalizedTuningInteger(values, "moveCountDepth", MAX_SEARCH_DEPTH),
-    moveCountBase: normalizedTuningInteger(values, "moveCountBase", MAX_MOVES),
-    moveCountFactor: normalizedTuningInteger(values, "moveCountFactor", MAX_MOVES),
-    futilityMargin: normalizedTuningInteger(
-      values,
-      "futilityMargin",
-      MAX_NONTERMINAL_SCORE,
-    ),
-    aspirationDelta: normalizedTuningInteger(
-      values,
-      "aspirationDelta",
-      MAX_NONTERMINAL_SCORE,
-    ),
-    aspirationMinDepth: normalizedTuningInteger(
-      values,
-      "aspirationMinDepth",
-      MAX_SEARCH_DEPTH,
-    ),
-    winsNextTurnThreat: normalizedTuningInteger(
-      values,
-      "winsNextTurnThreat",
-      MAX_NONTERMINAL_SCORE,
-    ),
+    lateMoveReduction: flag("lateMoveReduction"),
+    lateMoveIndex: integer("lateMoveIndex", MAX_MOVES),
+    lateMoveDeepIndex: integer("lateMoveDeepIndex", MAX_MOVES),
+    moveCountPruning: flag("moveCountPruning"),
+    moveCountDepth: integer("moveCountDepth", MAX_SEARCH_DEPTH),
+    moveCountBase: integer("moveCountBase", MAX_MOVES),
+    moveCountFactor: integer("moveCountFactor", MAX_MOVES),
+    futilityMargin: integer("futilityMargin", MAX_NONTERMINAL_SCORE),
+    aspirationDelta: integer("aspirationDelta", MAX_NONTERMINAL_SCORE),
+    aspirationMinDepth: integer("aspirationMinDepth", MAX_SEARCH_DEPTH),
+    winsNextTurnThreat: integer("winsNextTurnThreat", MAX_NONTERMINAL_SCORE),
   });
-}
-
-function normalizedTuningBoolean(
-  tuning: Readonly<Record<string, unknown>>,
-  key: keyof SearchTuning,
-): boolean {
-  const value = tuning[key];
-  if (typeof value !== "boolean") {
-    throw new TypeError(`tuning.${key} must be a boolean`);
-  }
-  return value;
-}
-
-function normalizedTuningInteger(
-  tuning: Readonly<Record<string, unknown>>,
-  key: keyof SearchTuning,
-  maximum: number,
-): number {
-  const value = tuning[key];
-  if (typeof value !== "number") {
-    throw new TypeError(`tuning.${key} must be a number`);
-  }
-  if (!Number.isSafeInteger(value) || value < 0 || value > maximum) {
-    throw new RangeError(
-      `tuning.${key} must be a safe integer from 0 through ${maximum}`,
-    );
-  }
-  return value;
 }

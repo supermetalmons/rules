@@ -44,7 +44,268 @@ function expectLegalSourcePure(
   return suggestion.inputFen;
 }
 
+function playLine(game: MonsGame, moves: readonly string[]): MonsGame {
+  const replay = game.fork();
+  for (const move of moves) {
+    const inputs = parseInputArrayFen(move);
+    if (!inputs) throw new Error(`unexpected move ${move}`);
+    expect(replay.processInput(inputs, false, false).kind, move).toBe("events");
+  }
+  return replay;
+}
+
 describe("packed automove suggestion", () => {
+  it.each([
+    {
+      route: "a Drainer exchange after a selective search",
+      fen: "2 3 b 0 0 1 0 0 16 n11/n02d0mn08/xxmn01y0xn01a0xn06/n03S0xn02xxmn04/n01E0xn03xxms0xn04/n02D0xA0xn07/n03xxMn07/n04xxMn06/n11/n08xxMe0xn01/n07Y0xn03",
+    },
+    {
+      route: "a three-point delivery with a dropped mana step",
+      fen: "3 2 b 1 0 0 0 0 14 n11/n01D0xn06xxmn02/n08xxmn02/n03xxmn02s0xe0xn03/n04a0xn06/n01y0xn01S0xn07/n03d0mn01xxMn05/n06xxMn04/n08xxMn02/n03E0xn07/n01xxMn02A1xn02Y0xn03",
+    },
+    {
+      route: "a Mystic clearing the Drainer's approach",
+      fen: "4 0 w 0 0 0 0 0 17 n02xxmn01s1xn06/n01xxmn02E0xn03xxmn02/n08xxmn02/n06d0xn04/n05a0xn05/n05xxUn01e0xn03/n06xxMn04/n04xxMn03Y0xn02/n11/n06y0xn01xxMn02/n04A0xD0xS1xn04",
+    },
+    {
+      route: "a Spirit boost with too few steps for a potion detour",
+      fen: "1 3 b 0 0 0 0 0 14 n03y0xn07/n06e0xn04/n08xxmn02/n03s0xn03xxmn03/n03xxma0xd0mn05/E0xn04xxUn04xxQ/n03xxMA0xn06/n05S0xxxMY0xn03/n08xxMn02/n11/D0xn10",
+    },
+    {
+      route: "an exchange of two friendly mana beside a pool",
+      fen: "3 4 w 0 0 2 0 0 13 n02y0xn02d1xn05/n08xxmn02/n04s0xn06/n11/n04a0xn02xxmn03/n06xxMn03e0x/n07xxMn03/n05Y0xn05/n01xxMn02A0xn02S0xn03/n01D0Mn09/n03E0xn07",
+    },
+    {
+      route: "a Spirit assist and a push off an occupied pool",
+      fen: "3 3 w 0 0 0 1 1 21 n11/n08xxmn02/n04d0xn06/n04a0xn03Y0xn02/n03xxmn01y0xxxmn04/n04xxMn06/n04s0xn06/n04xxMn06/n06A0xD0MxxMn02/n07S0xn03/n03E0xn06e0x",
+    },
+    {
+      route: "Spirit pushes at two pools without a Drainer delivery",
+      fen: "2 3 w 0 0 0 2 0 13 n03y0xn02a0xn04/n11/n02xxmn08/n04xxmn01xxmn04/n01E0xn03xxms0xd0Mn03/n10e0x/n04S0xn06/n03xxMn07/n02xxMn02A0xn05/n11/n07Y1xn02D0x",
+    },
+    {
+      route: "an open path beside a blocker with the last action saved for a boost",
+      fen: "3 1 w 0 0 0 0 0 13 n11/n08xxme0xn01/n11/n07d0Un03/n02y0xxxms0xn01a0xn04/n05D0xn01xxmn02xxQ/n04S0xxxMn01xxMn03/n11/n01E0xxxMxxMn03Y0xn03/n11/n04A0xn06",
+    },
+    {
+      route: "a pickup the Spirit can reach with the remaining steps",
+      fen: "4 3 b 0 0 0 0 0 20 n11/n01E0xS0xn02s0xn01e0xn02xxm/n02xxmn01a0xn06/n06xxmn04/n07y0xn03/n04d0xn02Y0xn03/n05xxMn05/n11/n03xxMA0xn03xxMn02/n11/D0xn10",
+    },
+    {
+      route: "a push on the opposing carrier without an unnecessary potion",
+      fen: "3 2 w 0 0 0 1 0 11 n10e0x/n01d0my0xn05xxmn02/n11/n03xxmn01s0xxxmn04/n05a0xn04Y0x/xxQn02A0xn07/n05xxMn01xxMn03/n04xxMn02S0xn03/n03xxMn07/n11/n03E0xn01D1xn05",
+    },
+    {
+      route: "a sideways push around a blocked pickup",
+      fen: "4 2 w 0 0 0 0 0 19 n04s1xn02e0xn03/n08d0mn02/n04a0xn01xxmn01xxmn02/n11/n07xxmn03/n11/n05xxMn05/n06xxMn04/n02xxMn02Y0xn05/n01y0xn02S0xn06/D0xn02E1xA0xn06",
+    },
+    {
+      route: "an exchange beside the pool before scoring either friendly mana",
+      fen: "3 4 w 0 0 0 0 0 15 n03y0xn03e0xn03/n11/n09xxmn01/n11/n11/n04a0xd0xxxmn04/n04s0xxxMn01xxMn01Y0xn01/n05A0xn01S0xn03/xxMD0Mn09/n11/n03E0xn07",
+    },
+    {
+      route: "a Spirit moving into range before the Drainer starts walking",
+      fen: "4 2 w 0 0 0 1 0 15 n06a0xn02xxmn01/n11/n02y0xn08/n03d0Mn03e0xn03/n05xxmn01xxmn03/E0xn10/n05xxMn05/n05s0xn05/n04A0xn01xxMn01Y0xn02/n03S0xn04D0xn02/n11",
+    },
+    {
+      route: "a final Spirit step that reaches both the ally on the pool and the mana",
+      fen: "3 3 b 0 0 0 0 1 16 n03y1xn06d0x/n11/n05a0xn02xxmn02/n01E0xxxmn01xxmn01s0xn04/n05xxmn05/n11/n04xxMn06/n11/n05A0xS0xn01xxMn02/n01D0xn08Y0x/n09xxMe0x",
+    },
+    {
+      route: "a supermana delivery that leaves two pushes for the last point",
+      fen: "2 2 w 0 0 0 1 0 15 d0xn10/n11/n07xxmn03/n03a0xn07/n04E0xn02xxmn03/n02y0xn01xxmn06/n03s0xn01xxMn01xxMn03/n02xxMD0UY0xS0xn05/n04e0xn06/n11/n04A1xn06",
+    },
+    {
+      route: "a potion that restores the Spirit's spent action",
+      fen: "3 4 w 1 0 1 0 0 13 n06a0xn04/n02y0xn03d0xn04/n05e0xs0xxxmn03/n11/n03xxmn01xxmn05/xxQn09xxQ/n06A0xn02S0xn01/n04xxMn01Y0xn04/n08xxMn02/n02E0xn06xxMn01/n10D0x",
+    },
+    {
+      route: "forcing the opposing Drainer to drop mana three steps from a pool",
+      fen: "4 3 w 0 0 1 0 0 29 n03y0xn07/n11/n11/n03xxmn07/n09e0xn01/n03s0xxxmn04S0xn01/n04E0xn02a0xxxMn02/n02xxMn05d0Mn02/n09D0xn01/n10Y0x/n04A0xn06",
+    },
+    {
+      route: "setting up an exchange around a blocked approach in game 446",
+      fen: "3 3 w 0 0 0 0 0 21 n04s1xn02e0xn03/n05a0xn05/n01d0mn09/xxmn04Y0xn05/n11/n11/n09xxMn01/n08xxMn02/n04xxMn06/n09y0xD0M/n03E0xA1xn01S0xn04 9",
+    },
+    {
+      route: "clearing the pool with the Spirit in game 1128 with colors reversed",
+      fen: "4 0 w 0 0 1 1 0 21 n05d1xn02xxmn01Y0x/n08xxmn02/n05xxmn03e0xn01/n08xxmn02/n03xxmn07/n04a0xn06/n03xxMn07/n11/n04S0xn06/n03xxMn01D0xn05/s0xn02E0xA0xn04xxMy0x",
+    },
+    {
+      route: "saving the regular mana step in game 1398 with colors reversed",
+      fen: "3 2 b 0 0 1 0 2 14 n01xxmn01y0xn03e0xn03/n04s0xn06/n01xxmn01E0xn07/n04a0xn01xxmn04/n03d0xn01xxmn01xxmn03/n03xxMn07/n11/n08Y0xn02/n06S0xxxMn03/n11/n04A0xn05D0x",
+    },
+    ...["l5,4;l5,3", "l5,4;l6,4", "l5,4;l6,5", "l9,7;l8,6", "l9,7;l9,6"].map(
+      (step) => ({
+        route: `a forced exchange after ${step}`,
+        fen: "4 3 w 0 0 0 0 0 15 n11/n02y0xn01xxms0xn02xxmn02/n11/n06xxmn04/n11/n04E0xn01a0xxxmn02e0x/n03xxMn07/n02A0xd0Mn07/n03D0xn07/n05S0xn01Y0xn03/n11",
+        step,
+      }),
+    ),
+  ])(
+    "wins this turn via $route",
+    (fixture) => {
+      for (const mode of ["fast", "normal", "pro"] as const) {
+        let game = MonsGame.fromFen(fixture.fen, false);
+        if (!game) throw new Error("winning position must parse");
+        if ("step" in fixture) game = playLine(game, [fixture.step]);
+        const player = game.activeColor;
+        while (!game.winnerColor() && game.activeColor === player) {
+          game = playLine(game, [expectLegalSourcePure(game, mode)]);
+        }
+        expect(game.winnerColor(), mode).toBe(player);
+      }
+    },
+    60_000,
+  );
+
+  it("protects the same pickup with colors reversed in the game 1398 variation", () => {
+    const game = MonsGame.fromFen(
+      "3 2 w 1 0 5 0 2 13 n01xxmn01y0xs1xn02e0xn03/n11/n01xxmn09/n03E0xa0xn01xxmn04/n03d0xn01xxmn01xxmn03/n03xxMn07/n11/n06xxMn01Y0xn02/n06S0xn04/n10D0x/n04A0xn06",
+      false,
+    );
+    if (!game) throw new Error("reversed pickup fixture must parse");
+    const loss = playLine(game, [
+      "l7,6;l8,7",
+      "l4,3;l5,3",
+      "l5,3;l4,3",
+      "l4,3;l3,2",
+      "l0,4;l1,4",
+      "l1,4;l3,2;l2,2",
+      "l1,4;l2,2;l1,1",
+      "l1,4;l1,3",
+      "l1,3;l1,1;l0,0",
+      "l0,1;l0,0",
+    ]);
+    expect(loss.winnerColor()).toBe("black");
+    for (const mode of ["fast", "normal", "pro"] as const) {
+      expect(["l5,3;l6,2", "l5,3;l6,3", "l5,3;l6,4"], mode).toContain(
+        expectLegalSourcePure(game, mode),
+      );
+    }
+  }, 60_000);
+
+  it("keeps the opponent from delivering two stolen mana in one turn", () => {
+    const game = MonsGame.fromFen(
+      "1 0 b 1 0 5 0 0 14 n02xxmn08/n03D0ms0xn06/n08xxmn02/n01A0xn05xxmn03/y0xn04xxme0xn04/n04a0xd0Un04xxQ/n03xxMY0xxxMn05/n05S0xn05/n09xxMn01/n02xxMn08/n03E0xn07",
+      false,
+    );
+    if (!game) throw new Error("double delivery fixture must parse");
+    const losses = [
+      ["l0,1", "l1,1"],
+      ["l1,1", "l0,1"],
+    ] as const;
+    for (const [target, via] of losses) {
+      const reply = playLine(game, [
+        `l0,2;${target}`,
+        "l1,3;l0,2",
+        `l0,2;${via}`,
+        `${via};l0,0`,
+        `l0,0;${target}`,
+        `${target};l0,0`,
+      ]);
+      expect(reply.winnerColor()).toBe("white");
+    }
+    for (const mode of ["fast", "normal", "pro"] as const) {
+      const move = expectLegalSourcePure(game, mode);
+      expect(
+        losses.map(([target]) => `l0,2;${target}`),
+        mode,
+      ).not.toContain(move);
+    }
+  }, 60_000);
+
+  it("prevents a Spirit from pushing a carrier onto a more valuable pickup", () => {
+    const game = MonsGame.fromFen(
+      "0 3 w 1 0 5 0 0 15 n11/n11/n02xxmn04xxmn03/n02y0xn04xxmn03/n04a0xd0mn05/n06xxMe0xn03/n05D0US0xY0xn03/n03xxMxxMn01A0xn01s0xn02/n01E0xn09/n08xxMn02/n11",
+      false,
+    );
+    if (!game) throw new Error("boosted exchange fixture must parse");
+    const loss = playLine(game, [
+      "l5,6;l4,7",
+      "l4,5;l5,6",
+      "l7,8;l5,6;l4,7",
+      "l4,7;l3,8",
+      "l3,8;l2,9",
+      "l2,9;l1,9",
+      "l1,9;l0,10",
+    ]);
+    expect(loss.winnerColor()).toBe("black");
+    for (const mode of ["fast", "normal", "pro"] as const) {
+      expect(expectLegalSourcePure(game, mode), mode).toBe("l5,6;l4,6");
+    }
+  }, 60_000);
+
+  it("defends a two-point pickup even when the Spirit can boost the Drainer", () => {
+    const game = MonsGame.fromFen(
+      "3 1 b 1 0 5 0 0 14 n11/n02y0xn08/n06a0xe0xxxmn02/n06xxmd0Mn03/n03xxmn01xxmn01xxMn03/n11/n04S0xxxMA0xD0xY0xn02/n05s0xn05/n08xxMn02/n11/n03E0xn07",
+      false,
+    );
+    if (!game) throw new Error("pickup fixture must parse");
+    for (const [move, pickup] of [
+      ["l4,3;l3,2", "l2,8"],
+      ["l2,8;l2,9", "l2,9"],
+    ] as const) {
+      const loss = playLine(game, [
+        move,
+        "l6,7;l5,6",
+        "l6,4;l5,6;l4,7",
+        "l4,7;l3,8",
+        `l3,8;${pickup}`,
+        `${pickup};l1,9`,
+        "l1,9;l0,10",
+      ]);
+      expect(loss.winnerColor()).toBe("white");
+    }
+    for (const mode of ["fast", "normal", "pro"] as const) {
+      expect(expectLegalSourcePure(game, mode), mode).toBe("l2,8;l1,8");
+    }
+  }, 60_000);
+
+  it("moves exposed mana beyond two Spirit pushes when White has a potion", () => {
+    const game = MonsGame.fromFen(
+      "3 4 b 1 0 5 1 0 10 d0xn02y0xn07/n11/n05a0xn02xxmn02/n06xxmn04/n04s0xxxmn05/E0xn10/n05xxMn03e0xn01/n04A0xn02S0xn03/n08xxMn02/n11/D0xn06Y0xn03",
+      false,
+    );
+    if (!game) throw new Error("potion fixture must parse");
+    const loss = playLine(game, [
+      "l2,8;l1,8",
+      "l7,7;l6,6",
+      "l6,6;l5,6",
+      "l5,6;l4,6",
+      "l4,6;l3,7",
+      "l3,7;l1,8;l1,9",
+      "l3,7;l1,9;l0,10",
+    ]);
+    expect(loss.winnerColor()).toBe("white");
+    for (const mode of ["fast", "normal", "pro"] as const) {
+      const move = expectLegalSourcePure(game, mode);
+      expect(move.startsWith("l2,8;"), mode).toBe(true);
+      const to = parseInputArrayFen(move)?.[1];
+      if (to?.kind !== "location") throw new Error("expected a mana destination");
+      expect(Math.max(to.location.i, 10 - to.location.j), mode).toBeGreaterThan(2);
+    }
+  }, 60_000);
+
+  it("releases its own mana from a carrier and scores it before handoff", () => {
+    const fen =
+      "1 4 b 0 0 0 0 0 14 E0xn09d0x/n04s0xn06/n01xxmn03a0xe0xn04/n05y0xn05/n07xxmn03/n11/n03xxMn01xxMn05/n06S0xxxMn03/n05A0xn01xxMn03/n09D0mn01/n07Y0xn03";
+    for (const mode of ["fast", "normal", "pro"] as const) {
+      const game = MonsGame.fromFen(fen, false);
+      if (!game) throw new Error("carrier fixture must parse");
+      for (let ply = 0; ply < 7; ply++) {
+        expect(game.activeColor, mode).toBe("black");
+        const move = expectLegalSourcePure(game, mode);
+        const inputs = parseInputArrayFen(move);
+        if (!inputs) throw new Error("carrier move must parse");
+        if (ply === 6) expect(move, mode).toBe("l9,9;l10,10");
+        expect(game.processInput(inputs, false, false).kind, mode).toBe("events");
+      }
+      expect(game.winnerColor(), mode).toBe("black");
+    }
+  }, 60_000);
+
   it("keeps loose mana out of a winning Spirit push on the reply", () => {
     const game = MonsGame.fromFen(
       "3 4 w 1 0 5 0 0 13 n03y0xn03e2xn02d0x/n11/n07a0xn03/n04xxms0xxxmn04/n03xxmn07/xxQn09Y0x/n04D0xn06/n04xxMn06/n06E0xn04/n03A0xn04xxMn02/n06S1xn04",
@@ -53,12 +314,11 @@ describe("packed automove suggestion", () => {
     if (game === undefined) throw new Error("Spirit fixture must parse");
     const approach = ["l3,5;l4,5", "l4,5;l5,6", "l5,6;l6,5", "l6,5;l7,6", "l7,6;l8,7"];
     for (const target of ["l9,9", "l10,9"]) {
-      const reply = game.fork();
-      for (const move of [`l9,8;${target}`, ...approach, `l8,7;${target};l10,10`]) {
-        const inputs = parseInputArrayFen(move);
-        if (inputs === undefined) throw new Error("Spirit reply must parse");
-        expect(reply.processInput(inputs, false, false).kind).toBe("events");
-      }
+      const reply = playLine(game, [
+        `l9,8;${target}`,
+        ...approach,
+        `l8,7;${target};l10,10`,
+      ]);
       expect(reply.winnerColor()).toBe("black");
     }
     for (const mode of ["fast", "normal", "pro"] as const) {
@@ -140,7 +400,7 @@ describe("packed automove suggestion", () => {
       const inputs = (["fast", "normal", "pro"] as const).map((preference) =>
         expectLegalSourcePure(new MonsGame(true, GameVariant.Classic), preference),
       );
-      expect(inputs).toEqual(["l10,5;l9,4", "l10,5;l9,4", "l10,5;l9,5"]);
+      expect(inputs).toEqual(["l10,4;l9,4", "l10,4;l9,4", "l10,4;l9,4"]);
       expect(search).toHaveBeenCalledTimes(3);
       expect(new Set(search.mock.instances).size).toBe(3);
     } finally {
@@ -242,6 +502,7 @@ describe("packed automove suggestion", () => {
     ["normal", "Int32Array", 4 * 184_000],
     ["pro", "Int32Array", 4 * (1 << 20)],
     ["fast", "Int32Array", 4096 * 100],
+    ["fast", "Int32Array", 3 * 16_384],
   ] as const)("falls back when %s cannot allocate %s(%i)", (mode, type, capacity) => {
     const game = new MonsGame(true, GameVariant.Classic);
     const expected = inputArrayFen(deterministicLegalFallbackInputs(game));

@@ -1,0 +1,1020 @@
+diff --git a/src/automove/board.ts b/src/automove/board.ts
+index ae90723..a1972c4 100644
+--- a/src/automove/board.ts
++++ b/src/automove/board.ts
+@@ -305,7 +305,7 @@ export function midpoint(from: number, to: number): number {
+   return u8(MIDPOINT_TABLE, from * BOARD_CELLS + to);
+ }
+
+-const POOL_INDICES = (() => {
++export const POOL_INDICES = (() => {
+   const list: number[] = [];
+   const squares = fastSquaresForVariant(at(ALL_GAME_VARIANTS, 0));
+   for (let index = 0; index < BOARD_CELLS; index += 1) {
+diff --git a/src/automove/evaluation-weights.ts b/src/automove/evaluation-weights.ts
+index 8a9ce6f..dffdf19 100644
+--- a/src/automove/evaluation-weights.ts
++++ b/src/automove/evaluation-weights.ts
+@@ -7,68 +7,68 @@ const MAX_ABSOLUTE_EVAL_WEIGHT = 1_000_000;
+ const INT32_MIN = -0x8000_0000;
+ const INT32_MAX = 0x7fff_ffff;
+
+-function emptyEvalWeights() {
++function profileWeights() {
+   return {
+-    scoreUnit: 0,
+-    potion: 0,
+-    bomb: 0,
+-    activeMon: 0,
+-    faintMon: 0,
+-    faintDrainer: 0,
+-    faintCooldownStep: 0,
+-    drainerCloseToMana: 0,
+-    drainerCloseToOwnPool: 0,
+-    drainerCloseToSupermana: 0,
+-    carrierCloseToPool: 0,
+-    carrierPointBonus: 0,
+-    carrierScoresThisTurn: 0,
+-    carrierScoresNextTurn: 0,
+-    winningCarrier: 0,
+-    drainerPickupScoresThisTurn: 0,
+-    manaToOwnerPool: 0,
+-    manaPointsAttraction: 0,
+-    manaDrainerControl: 0,
+-    supermanaDrainerControl: 0,
+-    monCloseToCenter: 0,
+-    spiritCloseToEnemy: 0,
+-    spiritOnOwnBase: 0,
+-    spiritManaSteal: 0,
+-    spiritManaAssist: 0,
+-    angelCloseToDrainer: 0,
+-    angelGuardingDrainer: 0,
+-    attackerCloseToEnemyDrainer: 0,
+-    drainerThreatImmediate: 0,
+-    drainerThreatWalk: 0,
+-    carrierThreatFactor: 0,
++    scoreUnit: 12_000,
++    potion: 240,
++    bomb: 1_200,
++    activeMon: 45,
++    faintMon: 520,
++    faintDrainer: 900,
++    faintCooldownStep: 80,
++    drainerCloseToMana: 330,
++    drainerCloseToOwnPool: 280,
++    drainerCloseToSupermana: 180,
++    carrierCloseToPool: 1600,
++    carrierPointBonus: 420,
++    carrierScoresThisTurn: 900,
++    carrierScoresNextTurn: 700,
++    winningCarrier: 8000,
++    drainerPickupScoresThisTurn: 420,
++    manaToOwnerPool: 170,
++    manaPointsAttraction: 350,
++    manaDrainerControl: 26,
++    supermanaDrainerControl: 40,
++    monCloseToCenter: 210,
++    spiritCloseToEnemy: 200,
++    spiritOnOwnBase: 180,
++    spiritManaSteal: 13_500,
++    spiritManaAssist: 3_900,
++    angelCloseToDrainer: 150,
++    angelGuardingDrainer: 260,
++    attackerCloseToEnemyDrainer: 150,
++    drainerThreatImmediate: 4_700,
++    drainerThreatWalk: 4_200,
++    carrierThreatFactor: 2,
+     manaToNearestPool: 0,
+-    manaStepQueue1: 0,
+-    manaStepQueue2: 0,
+-    manaStepQueue3: 0,
+-    manaStepQueue4: 0,
+-    manaStepQueue5: 0,
+-    manaStepWinThreat: 0,
+-    drainerTripTurn1: 0,
+-    drainerTripTurn2: 0,
+-    drainerTripTurn3: 0,
+-    drainerTripTurn4: 0,
+-    supermanaCarrier: 0,
+-    scoreShape10: 0,
+-    scoreShape20: 0,
+-    scoreShape21: 0,
+-    scoreShape30: 0,
+-    scoreShape31: 0,
+-    scoreShape32: 0,
+-    tripGradient: 0,
+-    raceHalfTurn: 0,
+-    threatMoverScaleSpare: 0,
+-    threatMoverScaleFew: 0,
+-    tripTwoPointScale: 0,
++    manaStepQueue1: 3_600,
++    manaStepQueue2: 2_500,
++    manaStepQueue3: 1_050,
++    manaStepQueue4: 800,
++    manaStepQueue5: 800,
++    manaStepWinThreat: 8_000,
++    drainerTripTurn1: 4_200,
++    drainerTripTurn2: 2_200,
++    drainerTripTurn3: 1_000,
++    drainerTripTurn4: 400,
++    supermanaCarrier: 1_000,
++    scoreShape10: -6_824,
++    scoreShape20: -6_978,
++    scoreShape21: -3_085,
++    scoreShape30: -8_259,
++    scoreShape31: -4_275,
++    scoreShape32: -1_052,
++    tripGradient: 400,
++    raceHalfTurn: 900,
++    threatMoverScaleSpare: 25,
++    threatMoverScaleFew: 55,
++    tripTwoPointScale: 290,
+   };
+ }
+
+-export type EvalWeights = Readonly<ReturnType<typeof emptyEvalWeights>>;
++export type EvalWeights = Readonly<ReturnType<typeof profileWeights>>;
+
+-const EVAL_WEIGHT_KEYS = Object.keys(emptyEvalWeights()) as (keyof EvalWeights)[];
++const EVAL_WEIGHT_KEYS = Object.keys(profileWeights()) as (keyof EvalWeights)[];
+
+ export function normalizeEvalWeights(weights: unknown): EvalWeights {
+   if (typeof weights !== "object" || weights === null || Array.isArray(weights)) {
+@@ -78,7 +78,7 @@ export function normalizeEvalWeights(weights: unknown): EvalWeights {
+   // The all-keys literal gives every normalized object one shared in-object-property
+   // map; incremental construction from {} would store properties out-of-object and
+   // make every weights load in the hot evaluator measurably slower.
+-  const normalized = emptyEvalWeights();
++  const normalized = profileWeights();
+   for (const key of EVAL_WEIGHT_KEYS) {
+     const value = values[key];
+     if (typeof value !== "number") {
+@@ -98,62 +98,7 @@ export function normalizeEvalWeights(weights: unknown): EvalWeights {
+   return Object.freeze(normalized);
+ }
+
+-export const DEFAULT_WEIGHTS: EvalWeights = normalizeEvalWeights({
+-  scoreUnit: 12_000,
+-  potion: 240,
+-  bomb: 1_200,
+-  activeMon: 45,
+-  faintMon: 520,
+-  faintDrainer: 900,
+-  faintCooldownStep: 80,
+-  drainerCloseToMana: 330,
+-  drainerCloseToOwnPool: 280,
+-  drainerCloseToSupermana: 180,
+-  carrierCloseToPool: 1600,
+-  carrierPointBonus: 420,
+-  carrierScoresThisTurn: 900,
+-  carrierScoresNextTurn: 700,
+-  winningCarrier: 8000,
+-  drainerPickupScoresThisTurn: 420,
+-  manaToOwnerPool: 170,
+-  manaPointsAttraction: 350,
+-  manaDrainerControl: 26,
+-  supermanaDrainerControl: 40,
+-  monCloseToCenter: 210,
+-  spiritCloseToEnemy: 200,
+-  spiritOnOwnBase: 180,
+-  spiritManaSteal: 13_500,
+-  spiritManaAssist: 3_900,
+-  angelCloseToDrainer: 150,
+-  angelGuardingDrainer: 260,
+-  attackerCloseToEnemyDrainer: 150,
+-  drainerThreatImmediate: 4_700,
+-  drainerThreatWalk: 4_200,
+-  carrierThreatFactor: 2,
+-  manaToNearestPool: 0,
+-  manaStepQueue1: 3_600,
+-  manaStepQueue2: 2_500,
+-  manaStepQueue3: 1_050,
+-  manaStepQueue4: 800,
+-  manaStepQueue5: 800,
+-  manaStepWinThreat: 8_000,
+-  drainerTripTurn1: 4_200,
+-  drainerTripTurn2: 2_200,
+-  drainerTripTurn3: 1_000,
+-  drainerTripTurn4: 400,
+-  supermanaCarrier: 1_000,
+-  scoreShape10: -6_824,
+-  scoreShape20: -6_978,
+-  scoreShape21: -3_085,
+-  scoreShape30: -8_259,
+-  scoreShape31: -4_275,
+-  scoreShape32: -1_052,
+-  tripGradient: 400,
+-  raceHalfTurn: 900,
+-  threatMoverScaleSpare: 25,
+-  threatMoverScaleFew: 55,
+-  tripTwoPointScale: 290,
+-});
++export const DEFAULT_WEIGHTS: EvalWeights = normalizeEvalWeights(profileWeights());
+
+ export const NORMAL_WEIGHTS: EvalWeights = normalizeEvalWeights({
+   ...DEFAULT_WEIGHTS,
+diff --git a/src/automove/moves.ts b/src/automove/moves.ts
+index ee9dc1f..31a35bf 100644
+--- a/src/automove/moves.ts
++++ b/src/automove/moves.ts
+@@ -71,7 +71,7 @@ export const MAX_MOVES = 704;
+
+ const RAW_START_OPTION_FLAG = 0x4000_0000;
+ export const TACTICAL_THRESHOLD = 1 << 15;
+-const SCORE_KEY = 1 << 21;
++export const SCORE_KEY = 1 << 21;
+
+ function encodeGeneratedMoves(count: number, hadRawStartOption: boolean): number {
+   return hadRawStartOption ? count + RAW_START_OPTION_FLAG : count;
+@@ -85,7 +85,7 @@ function generatedMovesHadRawStartOption(result: number): boolean {
+   return result >= RAW_START_OPTION_FLAG;
+ }
+
+-function isEnemyAwakeMon(cell: number, active: number): boolean {
++export function isEnemyAwakeMon(cell: number, active: number): boolean {
+   return (
+     cellOccupancy(cell) === OCC_MON &&
+     cellMonColor(cell) !== active &&
+diff --git a/src/automove/pool-finishes.ts b/src/automove/pool-finishes.ts
+new file mode 100644
+index 0000000..83fa5e4
+--- /dev/null
++++ b/src/automove/pool-finishes.ts
+@@ -0,0 +1,199 @@
++import { MONS_MOVES_PER_TURN, TARGET_SCORE } from "../engine/board/config.js";
++import {
++  CONS_BOMB,
++  DEMON_TARGETS,
++  KIND_DEMON,
++  KIND_DRAINER,
++  KIND_MYSTIC,
++  KIND_SPIRIT,
++  MYSTIC_TARGETS,
++  POOL_DISTANCE,
++  SPIRIT_TARGETS,
++  cellConsumable,
++  cellCooldown,
++  cellMana,
++  cellMonKind,
++  chebyshev,
++  i32,
++  manaScoreValue,
++  midpoint,
++  monId,
++  u16,
++  u8,
++} from "./board.js";
++import { spiritActions } from "./evaluation.js";
++import { generateMoves, isEnemyAwakeMon, SCORE_KEY } from "./moves.js";
++import {
++  MOVE_MON,
++  MOVE_SPIRIT,
++  canUseAction,
++  manaMoveAllowed,
++  moveAux,
++  moveFrom,
++  moveTo,
++  moveType,
++  type FastPosition,
++} from "./state.js";
++
++function attackSteps(
++  position: FastPosition,
++  from: number,
++  to: number,
++  target: number,
++): number {
++  const cell = u16(position.cells, from);
++  if (cellConsumable(cell) === CONS_BOMB) return Math.max(0, chebyshev(to, target) - 3);
++  if (!canUseAction(position)) return Infinity;
++  const kind = cellMonKind(cell);
++  let targets = SPIRIT_TARGETS;
++  if (kind === KIND_MYSTIC) targets = MYSTIC_TARGETS;
++  else if (kind === KIND_DEMON) targets = DEMON_TARGETS;
++  else if (kind !== KIND_SPIRIT) return Infinity;
++  const start = i32(targets.starts, target);
++  const end = start + i32(targets.counts, target);
++  let best = Infinity;
++  for (let i = start; i < end; i++) {
++    const origin = i32(targets.list, i);
++    if (position.cells[origin] !== 0 && origin !== from) continue;
++    const between = midpoint(origin, target);
++    if (kind === KIND_DEMON && between !== from && position.cells[between]) continue;
++    best = Math.min(best, chebyshev(to, origin));
++  }
++  return best;
++}
++
++export function generatePoolFinishes(
++  position: FastPosition,
++  moves: Int32Array,
++  keys: Int32Array,
++  pool: number,
++): number {
++  const { active, cells, monLocations, manaCount, manaIndices } = position;
++  const need =
++    TARGET_SCORE - (active === 0 ? position.whiteScore : position.blackScore);
++  const steps = MONS_MOVES_PER_TURN - position.monsMoves;
++  const spirit = i32(monLocations, monId(KIND_SPIRIT, active));
++  const drainer = i32(monLocations, monId(KIND_DRAINER, active));
++  const pushes = spiritActions(position, active, spirit);
++  const cell = u16(cells, drainer);
++  const held = cellMana(cell);
++  const poolSteps = drainer < 0 ? Infinity : chebyshev(drainer, pool);
++  const ready = drainer >= 0 && (held !== 0 || cellCooldown(cell) === 0);
++  let route = held && poolSteps <= steps + pushes ? pool : -1;
++  let tripCost = route < 0 ? Infinity : poolSteps;
++  let available =
++    held && u8(POOL_DISTANCE, drainer) <= steps + pushes
++      ? manaScoreValue(held, active)
++      : 0;
++  let pushTarget = -1;
++  let carrier = -1;
++  let pushPoints = 0;
++  for (let i = 0; i <= manaCount; i++) {
++    const loose = i < manaCount;
++    const index = loose
++      ? i32(manaIndices, i)
++      : i32(monLocations, monId(KIND_DRAINER, active ^ 1));
++    const mana = cellMana(u16(cells, index));
++    if (mana === 0) continue;
++    const distance = chebyshev(index, pool);
++    const own = mana === active + 1;
++    if (!loose && own && distance === 1) carrier = index;
++    const points = manaScoreValue(mana, active);
++    const trip = ready ? chebyshev(index, drainer) + distance : Infinity;
++    const pickup = loose && poolSteps <= steps + pushes && trip <= steps + 2 * pushes;
++    const canPush =
++      (own && distance === 1) ||
++      (distance <= pushes + Number(own && loose) &&
++        chebyshev(spirit, index) <= steps + 2);
++    if (pickup || canPush || (own && u8(POOL_DISTANCE, index) === 1))
++      available += points;
++    if (pickup && trip < tripCost) {
++      route = index;
++      tripCost = trip;
++    }
++    if (canPush && points > pushPoints) {
++      pushTarget = index;
++      pushPoints = points;
++    }
++  }
++  if ((route < 0 && pushTarget < 0) || available < need) return 0;
++  const target =
++    isEnemyAwakeMon(u16(cells, pool), active) &&
++    !(pushTarget >= 0 && manaMoveAllowed(position, pool))
++      ? pool
++      : carrier;
++  const needsAttack = target >= 0;
++  const count = generateMoves(position, moves, keys);
++  let write = 0;
++  for (let i = 0; i < count; i++) {
++    const move = i32(moves, i);
++    const type = moveType(move);
++    const from = moveFrom(move);
++    const to = moveTo(move);
++    let key = i32(keys, i);
++    if (key < SCORE_KEY) {
++      if (type === MOVE_MON) {
++        if (from === pool) {
++          key =
++            from === drainer && route >= 0
++              ? 25_000 - chebyshev(route, to) * 256
++              : 100_000;
++        } else if (from === drainer && route >= 0) {
++          key = 60_000 - chebyshev(to, route) * 128 - chebyshev(to, pool) * 16;
++          if (pushes && chebyshev(spirit, to) === 2) key += 10;
++          if (chebyshev(to, route) >= chebyshev(from, route)) key -= 20_000;
++          if (held && cellMana(u16(cells, to))) key -= 30_000;
++        } else if (needsAttack) {
++          const walk = attackSteps(position, from, to, target);
++          if (
++            walk >= steps ||
++            (route >= 0 && pushPoints < need && walk + tripCost >= steps)
++          )
++            continue;
++          const kind = cellMonKind(u16(cells, from));
++          key =
++            70_000 -
++            walk * 128 +
++            (kind === KIND_MYSTIC ? 192 : kind === KIND_SPIRIT ? 32 : 0);
++        } else if (from === spirit && pushes) {
++          const aim = pushTarget >= 0 ? pushTarget : route === pool ? drainer : route;
++          key =
++            (pushPoints >= need || pushPoints === 2 ? 75_000 : 30_000) -
++            Math.abs(chebyshev(to, aim) - 2) * 128 -
++            chebyshev(to, pool);
++        } else continue;
++      } else if (to === pool || to === target) key = 200_000;
++      else if (type === MOVE_SPIRIT) {
++        const dest = moveAux(move);
++        const next = Math.abs(chebyshev(from, dest) - 2);
++        const closer = chebyshev(dest, pool) < chebyshev(to, pool);
++        if (
++          to === drainer &&
++          route >= 0 &&
++          chebyshev(dest, route) < chebyshev(to, route)
++        ) {
++          key = (needsAttack ? 8_000 : 100_000) - chebyshev(dest, pool) * 32 - next;
++        } else if (to === pushTarget && closer) {
++          key = (needsAttack ? 9_000 : 120_000) - next;
++        } else if (
++          ready &&
++          cellMana(u16(cells, to)) &&
++          (closer || chebyshev(dest, drainer) < chebyshev(to, drainer))
++        ) {
++          const trip = chebyshev(dest, drainer) + chebyshev(dest, pool);
++          key = (trip <= steps ? 110_000 : 20_000) - chebyshev(dest, pool) * 32 - next;
++        } else if (
++          pushes > 1 &&
++          pushTarget >= 0 &&
++          chebyshev(pushTarget, to) < chebyshev(pushTarget, from) &&
++          chebyshev(pushTarget, dest) >= chebyshev(pushTarget, to)
++        ) {
++          key = 15_000 + chebyshev(dest, pool);
++        } else continue;
++      } else continue;
++    }
++    keys[write] = key;
++    moves[write++] = move;
++  }
++  return write;
++}
+diff --git a/src/automove/search.ts b/src/automove/search.ts
+index 603fe0b..a306f81 100644
+--- a/src/automove/search.ts
++++ b/src/automove/search.ts
+@@ -1,6 +1,6 @@
+ import { MONS_MOVES_PER_TURN } from "../engine/board/config.js";
+ import { BOARD_CELLS } from "../engine/board/geometry.js";
+-import { COLOR_COUNT, at, i32 } from "./board.js";
++import { COLOR_COUNT, POOL_INDICES, at, i32 } from "./board.js";
+ import { WIN_VALUE, evaluateWithTables } from "./evaluation.js";
+ import {
+   DEFAULT_EVAL_TABLES,
+@@ -12,6 +12,8 @@ import {
+   type EvalWeights,
+ } from "./evaluation-weights.js";
+ import { MAX_MOVES, TACTICAL_THRESHOLD, generateFinishes, generateMoves } from "./moves.js";
++import { generatePoolFinishes } from "./pool-finishes.js";
++import { TurnSearch, canPlanTurns } from "./turn-search.js";
+ import {
+   FastPosition,
+   FAST_MOVE_UNREPRESENTABLE,
+@@ -52,6 +54,7 @@ const TIMEOUT_CHECK_MASK = 2_047;
+ const FINISH_NODE_LIMIT = 512;
+ const INFINITY_SCORE = WIN_VALUE * 2;
+ const NO_TIMEOUT = (): boolean => false;
++type StopReason = "limit" | "deadline" | "unsupported";
+ type SearchOutcome = {
+   readonly move: number;
+   readonly score: number;
+@@ -75,6 +78,7 @@ export class FastSearcher {
+   readonly #table = new TranspositionTable();
+   readonly #moveCache = new MoveCache();
+   readonly #manaCache = new ManaCache();
++  readonly #turns = new TurnSearch();
+   readonly #killers = new Int32Array(MAX_PLY * 2);
+   readonly #history = new Int32Array(COLOR_COUNT * BOARD_CELLS * BOARD_CELLS);
+   readonly #moveAtPly = new Int32Array(MAX_PLY + 1);
+@@ -89,8 +93,7 @@ export class FastSearcher {
+   #windowThreat = 0;
+   #nodes = 0;
+   #nodeLimit = 0;
+-  #stopped = false;
+-  #unsupported = false;
++  #stop: StopReason | undefined;
+   #selectiveEpoch = 0;
+   #turnEpoch = 0;
+   #checkTimeout: () => boolean = NO_TIMEOUT;
+@@ -114,18 +117,11 @@ export class FastSearcher {
+   ): SearchOutcome {
+     const { maxDepth, maxNodes, tuning } = memoizedSearchLimits(limits);
+     const normalizedWeights = memoizedNormalizedEvalWeights(weights);
+-    this.#unsupported = false;
+-    this.#cacheFutilityUpper = false;
++    this.#stop = undefined;
+     this.#selectiveEpoch = 0;
+     this.#turnEpoch = 0;
+     if (positionWinner(this.root) !== -1) {
+-      return {
+-        move: 0,
+-        score: 0,
+-        depth: 0,
+-        nodes: 0,
+-        supported: true,
+-      };
++      return { move: 0, score: 0, depth: 0, nodes: 0, supported: true };
+     }
+
+     this.#tables = memoizedEvalTables(normalizedWeights);
+@@ -152,7 +148,6 @@ export class FastSearcher {
+     }
+     this.#nodes = 0;
+     this.#nodeLimit = maxNodes;
+-    this.#stopped = false;
+     this.#checkTimeout = checkTimeout;
+     this.#moveCache.beginSearch();
+     try {
+@@ -165,7 +160,7 @@ export class FastSearcher {
+       for (let depth = 1; depth <= maxDepth; depth += 1) {
+         if (depth === 2) {
+           if (this.#nodes >= this.#nodeLimit || !this.#table.prepare(this.#checkTimeout, maxNodes)) {
+-            this.#stopped = true;
++            this.#stop = this.#nodes >= this.#nodeLimit ? "limit" : "deadline";
+             break;
+           }
+         }
+@@ -182,13 +177,14 @@ export class FastSearcher {
+           if (length === 0 && !this.#isStopped()) {
+             length = this.#findFinish(0, maxDepth, this.#nodes + setupBudget);
+           }
+-          if (length !== 0) {
+-            bestMove = i32(this.#moveAtPly, 0);
+-            bestScore = WIN_VALUE - length + 1;
+-            completedDepth = length;
+-            break;
+-          }
++          if (length) return this.#win(length);
+           if (this.#isStopped()) break;
++          if (canPlanTurns(maxDepth, maxNodes)) {
++            length = this.#findPoolFinish(0, maxDepth, 768);
++            if (length) return this.#win(length);
++            if (this.#isStopped()) break;
++            this.#nodeLimit = Math.trunc(maxNodes / 8);
++          }
+         }
+         let alphaStart = -INFINITY_SCORE;
+         let betaStart = INFINITY_SCORE;
+@@ -221,8 +217,7 @@ export class FastSearcher {
+             completedDepth === 0 ||
+             (this.#tables.learnedPro !== undefined &&
+               outcome.verifiedChallenger === true &&
+-              // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+-              !this.#unsupported)
++              !this.#isStopped("unsupported"))
+           ) {
+             bestMove = outcome.move;
+             bestScore = outcome.score;
+@@ -234,13 +229,25 @@ export class FastSearcher {
+         completedDepth = depth;
+         if (!outcome.selective && bestScore >= WIN_VALUE - MAX_PLY) break;
+       }
+-      return {
+-        move: bestMove,
+-        score: bestScore,
+-        depth: completedDepth,
+-        nodes: this.#nodes,
+-        supported: !this.#unsupported,
+-      };
++      if (this.#nodeLimit < maxNodes && this.#isStopped("limit") && bestScore <= MAX_NONTERMINAL_SCORE) {
++        this.#nodeLimit = maxNodes;
++        this.#stop = undefined;
++        const plan = this.#turns.select(this.root, maxDepth, maxNodes, {
++          spend: () => this.#beginWorkUnit(),
++          evaluate: (position, lo, hi) => this.#evaluateStatic(position, lo, hi),
++          canWin: (position, depth) => {
++            at(this.#positions, 1).copyFrom(position);
++            return (
++              this.#findFinish(1, depth + 1, this.#nodes + 96, MONS_MOVES_PER_TURN) !== 0 ||
++              this.#findFinish(1, depth + 1, this.#nodes + 96) !== 0 ||
++              this.#findPoolFinish(1, depth + 1, 96) !== 0
++            );
++          },
++        });
++        if (this.#turns.unsupported) this.#stop = "unsupported";
++        if (plan) return this.#result(plan.move, plan.score, plan.depth);
++      }
++      return this.#result(bestMove, bestScore, completedDepth);
+     } finally {
+       this.#tables = DEFAULT_EVAL_TABLES;
+       this.#cacheFutilityUpper = false;
+@@ -250,6 +257,14 @@ export class FastSearcher {
+     }
+   }
+
++  #result(move: number, score: number, depth: number): SearchOutcome {
++    return { move, score, depth, nodes: this.#nodes, supported: !this.#isStopped("unsupported") };
++  }
++
++  #win(length: number): SearchOutcome {
++    return this.#result(i32(this.#moveAtPly, 0), WIN_VALUE - length + 1, length);
++  }
++
+   #searchRoot(
+     depth: number,
+     previousBest: number,
+@@ -257,19 +272,14 @@ export class FastSearcher {
+     betaStart: number,
+     completedIncumbent: number,
+   ): RootSearchOutcome {
+-    const position = at(this.#positions, 0);
++    const position = this.root;
+     const buffer = at(this.#moves, 0);
+-    const count = generateMoves(position, buffer, at(this.#orderKeys, 0));
+-    if (count === 0) {
+-      return {
+-        move: 0,
+-        score: 0,
+-        selective: false,
+-      };
+-    }
++    const rootKeys = at(this.#orderKeys, 0);
++    const count = generateMoves(position, buffer, rootKeys);
++    if (count === 0) return { move: 0, score: 0, selective: false };
+     orderMoves(
+       buffer,
+-      at(this.#orderKeys, 0),
++      rootKeys,
+       count,
+       0,
+       previousBest,
+@@ -278,8 +288,6 @@ export class FastSearcher {
+       this.#history,
+       position.active * BOARD_CELLS * BOARD_CELLS,
+     );
+-    const rootKeys = at(this.#orderKeys, 0);
+-
+     let alpha = alphaStart;
+     let bestMove = 0;
+     let bestScore = -INFINITY_SCORE;
+@@ -290,25 +298,19 @@ export class FastSearcher {
+       const move = i32(buffer, index);
+       const turnEpoch = this.#turnEpoch;
+       const winner = this.#prepareChild(position, move, 0);
+-      let score: number;
+       let selectiveEpoch = this.#selectiveEpoch;
+-      let selective: boolean;
+       let fullWindowCompleted = index === 0;
+-      if (index === 0) {
++      const beta = index === 0 ? betaStart : alpha + 1;
++      let score = this.#searchPreparedChild(position, winner, 0, depth - 1, alpha, beta);
++      let selective = this.#selectiveEpoch !== selectiveEpoch;
++      if (index !== 0 && score > alpha && !this.#isStopped()) {
++        if (!selective && this.#turnEpoch === turnEpoch && score >= WIN_VALUE - MAX_PLY) {
++          return { move, score, selective: false, provenWin: true };
++        }
++        selectiveEpoch = this.#selectiveEpoch;
+         score = this.#searchPreparedChild(position, winner, 0, depth - 1, alpha, betaStart);
++        fullWindowCompleted = true;
+         selective = this.#selectiveEpoch !== selectiveEpoch;
+-      } else {
+-        score = this.#searchPreparedChild(position, winner, 0, depth - 1, alpha, alpha + 1);
+-        selective = this.#selectiveEpoch !== selectiveEpoch;
+-        if (score > alpha && !this.#isStopped()) {
+-          if (!selective && this.#turnEpoch === turnEpoch && score >= WIN_VALUE - MAX_PLY) {
+-            return { move, score, selective: false, provenWin: true };
+-          }
+-          selectiveEpoch = this.#selectiveEpoch;
+-          score = this.#searchPreparedChild(position, winner, 0, depth - 1, alpha, betaStart);
+-          fullWindowCompleted = true;
+-          selective = this.#selectiveEpoch !== selectiveEpoch;
+-        }
+       }
+       if (this.#isStopped()) break;
+       if (score > bestScore) {
+@@ -325,11 +327,7 @@ export class FastSearcher {
+       }
+       if (alpha >= betaStart) break;
+     }
+-    if (bestMove === 0) {
+-      bestMove = i32(buffer, 0);
+-      bestScore = 0;
+-      bestSelective = true;
+-    }
++    if (bestMove === 0) return { move: i32(buffer, 0), score: 0, selective: true };
+     return {
+       move: bestMove,
+       score: bestScore,
+@@ -344,10 +342,7 @@ export class FastSearcher {
+     this.#moveAtPly[ply] = move;
+     const winner = applyFastMove(child, move);
+     if (child.active !== parent.active) this.#turnEpoch += 1;
+-    if (winner === FAST_MOVE_UNREPRESENTABLE) {
+-      this.#unsupported = true;
+-      this.#stopped = true;
+-    }
++    if (winner === FAST_MOVE_UNREPRESENTABLE) this.#stop = "unsupported";
+     return winner;
+   }
+
+@@ -512,38 +507,56 @@ export class FastSearcher {
+       : 0;
+   }
+
+-  #findFinish(ply: number, maxDepth: number, limit: number, monLimit?: number): number {
+-    if (ply === maxDepth || this.#nodes >= limit) return 0;
++  #findPoolFinish(ply: number, depth: number, budget: number): number {
++    for (const pool of POOL_INDICES) {
++      this.#turns.beginPass();
++      const length = this.#findFinish(ply, depth, this.#nodes + budget, undefined, pool);
++      if (length || this.#isStopped()) return length;
++    }
++    return 0;
++  }
++
++  #findFinish(ply: number, maxDepth: number, limit: number, monLimit?: number, pool?: number): number {
++    if (ply === maxDepth || this.#nodes >= limit || this.#isStopped()) return 0;
+     const position = at(this.#positions, ply);
+     const moves = at(this.#moves, ply);
+     const keys = at(this.#orderKeys, ply);
+-    const count = generateFinishes(position, moves, keys, monLimit);
++    const count =
++      pool === undefined
++        ? generateFinishes(position, moves, keys, monLimit)
++        : generatePoolFinishes(position, moves, keys, pool);
+     for (let i = 0; i < count; i += 1) {
+       if (this.#nodes >= limit || !this.#beginWorkUnit()) break;
+       selectBest(moves, keys, i, count);
+       const winner = this.#prepareChild(position, i32(moves, i), ply);
+       if (winner === position.active) return ply + 1;
+       if (this.#isStopped()) return 0;
+-      if (at(this.#positions, ply + 1).active !== position.active) continue;
+-      const finish = this.#findFinish(ply + 1, maxDepth, limit, monLimit);
++      const child = at(this.#positions, ply + 1);
++      if (child.active !== position.active) continue;
++      if (pool !== undefined) {
++        const scalar = scalarIndex(child);
++        if (this.#turns.repeated(stateKeyLo(child, scalar), stateKeyHi(child, scalar))) continue;
++      }
++      const scored = child.whiteScore !== position.whiteScore || child.blackScore !== position.blackScore;
++      const finish = this.#findFinish(ply + 1, maxDepth, limit, monLimit, scored ? undefined : pool);
+       if (finish !== 0) return finish;
+     }
+     return 0;
+   }
+
+-  #isStopped(): boolean {
+-    return this.#stopped;
++  #isStopped(reason?: StopReason): boolean {
++    return reason === undefined ? this.#stop !== undefined : this.#stop === reason;
+   }
+
+   #beginWorkUnit(): boolean {
+-    if (this.#stopped) return false;
++    if (this.#stop !== undefined) return false;
+     if (this.#nodes >= this.#nodeLimit) {
+-      this.#stopped = true;
++      this.#stop = "limit";
+       return false;
+     }
+     this.#nodes += 1;
+     if ((this.#nodes & TIMEOUT_CHECK_MASK) === 0 && this.#checkTimeout()) {
+-      this.#stopped = true;
++      this.#stop = "deadline";
+       return false;
+     }
+     return true;
+diff --git a/src/automove/turn-search.ts b/src/automove/turn-search.ts
+new file mode 100644
+index 0000000..c841009
+--- /dev/null
++++ b/src/automove/turn-search.ts
+@@ -0,0 +1,247 @@
++import {
++  ACTIONS_PER_TURN,
++  MANA_MOVES_PER_TURN,
++  MONS_MOVES_PER_TURN,
++} from "../engine/board/config.js";
++import { BOARD_CENTER_INDEX } from "../engine/board/geometry.js";
++import { rethrowFastWorkspaceAllocation } from "./allocation.js";
++import {
++  KIND_ANGEL,
++  SUPERMANA_BASE_INDEX,
++  at,
++  cellCooldown,
++  chebyshev,
++  i32,
++  monId,
++  u16,
++} from "./board.js";
++import { WIN_VALUE } from "./evaluation.js";
++import { generateMoves, MAX_MOVES } from "./moves.js";
++import { MAX_NONTERMINAL_SCORE } from "./search-tuning.js";
++import { applyFastMove, FAST_MOVE_UNREPRESENTABLE, FastPosition } from "./state.js";
++import { scalarIndex, stateKeyHi, stateKeyLo } from "./transposition.js";
++
++type Work = {
++  spend(): boolean;
++  evaluate(position: FastPosition, lo: number, hi: number): number;
++  canWin(position: FastPosition, depth: number): boolean;
++};
++
++function angelCentrality(position: FastPosition, color: number): number {
++  const angel = i32(position.monLocations, monId(KIND_ANGEL, color));
++  if (angel < 0 || cellCooldown(u16(position.cells, angel)) !== 0) return 0;
++  return BOARD_CENTER_INDEX - chebyshev(angel, SUPERMANA_BASE_INDEX);
++}
++
++class Line {
++  readonly position = new FastPosition();
++  move = 0;
++  score = 0;
++  depth = 0;
++}
++
++class Beam {
++  readonly lines: Line[] = [];
++  size = 0;
++
++  add(
++    position: FastPosition,
++    move: number,
++    score: number,
++    depth: number,
++    limit: number,
++    spacing = 0,
++  ): void {
++    const lines = this.lines;
++    if (this.size === limit && score <= at(lines, limit - 1).score) return;
++    let slot = this.size;
++    if (spacing) {
++      const band = Math.trunc(score / spacing);
++      for (let i = 0; i < this.size; i++) {
++        const other = at(lines, i).score;
++        if (Math.trunc(other / spacing) !== band) continue;
++        if (other >= score) return;
++        slot = i;
++        break;
++      }
++    }
++    if (slot === limit) slot--;
++    if (slot === lines.length) {
++      try {
++        lines.push(new Line());
++      } catch (error) {
++        rethrowFastWorkspaceAllocation(error);
++      }
++    }
++    if (slot === this.size) this.size++;
++    const line = at(lines, slot);
++    while (slot > 0 && at(lines, slot - 1).score < score) {
++      lines[slot] = at(lines, slot - 1);
++      slot--;
++    }
++    lines[slot] = line;
++    line.position.copyFrom(position);
++    line.move = move;
++    line.score = score;
++    line.depth = depth;
++  }
++}
++
++const SEEN_SIZE = 16_384;
++const FAST = { width: 26, plans: 20, replyWidth: 6, replies: 2, followWidth: 4 };
++const NORMAL = { width: 68, plans: 44, replyWidth: 14, replies: 2, followWidth: 7 };
++const PRO = { width: 188, plans: 92, replyWidth: 52, replies: 3, followWidth: 22 };
++
++export function canPlanTurns(depth: number, nodes: number): boolean {
++  const turn = MONS_MOVES_PER_TURN + MANA_MOVES_PER_TURN + ACTIONS_PER_TURN;
++  return depth >= 3 * turn && nodes >= 32_768;
++}
++
++export class TurnSearch {
++  readonly #first = new Beam();
++  readonly #second = new Beam();
++  readonly #plans = new Beam();
++  readonly #replies = new Beam();
++  readonly #follow = new Beam();
++  readonly #moves = new Int32Array(MAX_MOVES);
++  readonly #keys = new Int32Array(MAX_MOVES);
++  readonly #child = new FastPosition();
++  readonly #seen = new Int32Array(SEEN_SIZE * 3);
++  #generation = 0;
++  #spacing = 0;
++  unsupported = false;
++
++  beginPass(): void {
++    if (this.#generation === 0x7fff_ffff) {
++      this.#seen.fill(0);
++      this.#generation = 0;
++    }
++    this.#generation++;
++  }
++
++  repeated(lo: number, hi: number): boolean {
++    const slot = 3 * ((lo ^ hi) & (SEEN_SIZE - 1));
++    const seen = this.#seen;
++    if (
++      seen[slot] === this.#generation &&
++      seen[slot + 1] === lo &&
++      seen[slot + 2] === hi
++    )
++      return true;
++    seen[slot] = this.#generation;
++    seen[slot + 1] = lo;
++    seen[slot + 2] = hi;
++    return false;
++  }
++
++  select(
++    root: FastPosition,
++    depth: number,
++    nodes: number,
++    work: Work,
++  ): { move: number; score: number; depth: number } | undefined {
++    this.unsupported = false;
++    const profile = nodes < 100_000 ? FAST : nodes < 500_000 ? NORMAL : PRO;
++    const { width, plans, replyWidth, replies, followWidth } = profile;
++    this.#spacing = profile === PRO ? 52 : 160;
++    if (!this.#turn(root, depth, width, plans, this.#plans, work)) return;
++    let best = at(this.#plans.lines, 0);
++    if (best.score > MAX_NONTERMINAL_SCORE) {
++      return { move: best.move, score: best.score, depth: best.depth };
++    }
++    let value = -Infinity;
++    candidates: for (let i = 0; i < this.#plans.size; i++) {
++      const plan = at(this.#plans.lines, i);
++      const left = depth - plan.depth;
++      if (work.canWin(plan.position, left)) continue;
++      if (!this.#turn(plan.position, left, replyWidth, replies, this.#replies, work))
++        break;
++      let score = Infinity;
++      for (let j = 0; j < this.#replies.size; j++) {
++        const reply = at(this.#replies.lines, j);
++        if (reply.score > MAX_NONTERMINAL_SCORE) continue candidates;
++        // Only a win in the original turn is a proof. A later win depends on the sampled replies.
++        let follow = 85_000;
++        const remaining = left - reply.depth;
++        if (!work.canWin(reply.position, remaining)) {
++          if (
++            !this.#turn(reply.position, remaining, followWidth, 1, this.#follow, work)
++          )
++            break candidates;
++          follow = Math.min(follow, at(this.#follow.lines, 0).score);
++        }
++        score = Math.min(
++          score,
++          Math.round((9 * plan.score - 21 * reply.score + 20 * follow) / 50),
++        );
++        if (score <= value) break;
++      }
++      if (score > value) {
++        best = plan;
++        value = score;
++      }
++    }
++    if (value === -Infinity) return;
++    return { move: best.move, score: value, depth: best.depth };
++  }
++
++  #turn(
++    root: FastPosition,
++    depth: number,
++    width: number,
++    limit: number,
++    completed: Beam,
++    work: Work,
++  ): boolean {
++    this.beginPass();
++    let current = this.#first;
++    let next = this.#second;
++    current.size = 0;
++    current.add(root, 0, 0, 0, 1);
++    completed.size = 0;
++    const child = this.#child;
++    for (let ply = 1; ply <= depth && current.size; ply++) {
++      next.size = 0;
++      for (let i = 0; i < current.size; i++) {
++        const parent = at(current.lines, i);
++        const count = generateMoves(parent.position, this.#moves, this.#keys);
++        for (let j = 0; j < count; j++) {
++          if (!work.spend()) return false;
++          const move = i32(this.#moves, j);
++          const first = parent.move || move;
++          child.copyFrom(parent.position);
++          const winner = applyFastMove(child, move);
++          if (winner === FAST_MOVE_UNREPRESENTABLE) {
++            this.unsupported = true;
++            return false;
++          }
++          if (winner === root.active) {
++            completed.add(child, first, WIN_VALUE - ply + 1, ply, limit);
++            return true;
++          }
++          const scalar = scalarIndex(child);
++          const lo = stateKeyLo(child, scalar);
++          const hi = stateKeyHi(child, scalar);
++          if (this.repeated(lo, hi)) continue;
++          if (!work.spend()) return false;
++          const centrality =
++            angelCentrality(child, child.active) -
++            angelCentrality(child, child.active ^ 1);
++          const weight = 1_900 - 400 * Math.max(child.whiteScore, child.blackScore);
++          const estimate = work.evaluate(child, lo, hi) + weight * centrality;
++          const score = Math.max(
++            -MAX_NONTERMINAL_SCORE,
++            Math.min(MAX_NONTERMINAL_SCORE, estimate),
++          );
++          const spacing = ply > 1 && limit > 1 ? this.#spacing : 0;
++          if (child.active === root.active) next.add(child, first, score, ply, width);
++          else completed.add(child, first, -score, ply, limit, spacing);
++        }
++      }
++      const previous = current;
++      current = next;
++      next = previous;
++    }
++    return completed.size > 0;
++  }
++}

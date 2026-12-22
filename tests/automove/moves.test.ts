@@ -21,14 +21,22 @@ import {
   generateFinishes,
   generateMoves,
 } from "../../src/automove/moves.js";
+import { generatePoolFinishes } from "../../src/automove/pool-finishes.js";
 import {
   AUX_NONE,
   MOD_BOMB,
   MOD_NONE,
   MOD_POTION,
   MOVE_MON,
+  MOVE_SPIRIT,
   FastPosition,
+  applyFastMove,
+  canUseAction,
   encodeMove,
+  moveAux,
+  moveModifier,
+  moveTo,
+  moveType,
 } from "../../src/automove/state.js";
 import { DEFAULT_GAME_VARIANT } from "../../src/engine/board/config.js";
 import { BOARD_CELLS, BOARD_SIZE } from "../../src/engine/board/geometry.js";
@@ -139,6 +147,34 @@ const GOLDEN_CASES = [
 ] as const;
 
 describe("specialized packed move generation", () => {
+  it("offers both Spirit pickup choices only when the receiving mon is empty", () => {
+    const item = makeConsumableCell(CONS_BOTH);
+    const drainer = mon(KIND_DRAINER, MANA_WHITE);
+    const choices = [MOD_BOMB, MOD_POTION];
+    for (const [target, destination, expected] of [
+      [item, mon(KIND_ANGEL), choices],
+      [mon(KIND_ANGEL), item, choices],
+      [item, drainer, [MOD_NONE]],
+      [drainer, item, [MOD_NONE]],
+      [mon(KIND_DRAINER, 0, CONS_BOMB), makeManaCell(MANA_WHITE), []],
+    ] as const) {
+      const position = packed([
+        [4, 2, mon(KIND_SPIRIT)],
+        [4, 4, target],
+        [4, 5, destination],
+      ]);
+      const moves = new Int32Array(MAX_MOVES);
+      const count = generateMoves(position, moves);
+      const pushes = Array.from(moves.subarray(0, count)).filter(
+        (move) =>
+          moveType(move) === MOVE_SPIRIT &&
+          moveTo(move) === index(4, 4) &&
+          moveAux(move) === index(4, 5),
+      );
+      expect(pushes.map(moveModifier)).toEqual(expected);
+    }
+  });
+
   it("needs separate mana for a Drainer pickup and the regular scoring step", () => {
     const moves = new Int32Array(MAX_MOVES);
     const keys = new Int32Array(MAX_MOVES);
@@ -156,7 +192,72 @@ describe("specialized packed move generation", () => {
         const count = generateFinishes(position, moves, keys, limit);
         expect(count > 0).toBe(items.includes(other));
       }
+      const count = generatePoolFinishes(position, moves, keys, index(10, 10));
+      expect(count > 0).toBe(items.includes(other));
     }
+  });
+
+  it("requires enough steps to deliver separate mana to two pools", () => {
+    const position = packed([
+      [2, 5, mon(KIND_DRAINER)],
+      [2, 2, makeManaCell(MANA_BLACK)],
+      [2, 8, makeManaCell(MANA_BLACK)],
+    ]);
+    const moves = new Int32Array(MAX_MOVES);
+    const keys = new Int32Array(MAX_MOVES);
+    for (const pool of [index(0, 0), index(0, 10)]) {
+      resetFastPosition(position, { whiteScore: 2 });
+      expect(generatePoolFinishes(position, moves, keys, pool)).toBe(0);
+      resetFastPosition(position, { whiteScore: 3 });
+      expect(generatePoolFinishes(position, moves, keys, pool)).toBeGreaterThan(0);
+    }
+  });
+
+  it("keeps an in-range Spirit push when an equal target appears first", () => {
+    const position = packed([
+      [0, 8, makeManaCell(MANA_BLACK)],
+      [2, 8, makeManaCell(MANA_BLACK)],
+      [3, 6, mon(KIND_SPIRIT)],
+      [6, 3, makeManaCell(MANA_WHITE)],
+    ]);
+    resetFastPosition(position, { whiteScore: 4, monsMoves: 4, potions: [1, 0] });
+    const moves = new Int32Array(MAX_MOVES);
+    const keys = new Int32Array(MAX_MOVES);
+    const count = generatePoolFinishes(position, moves, keys, index(0, 10));
+    const push = encodeMove(
+      MOVE_SPIRIT,
+      index(3, 6),
+      index(2, 8),
+      index(1, 9),
+      MOD_NONE,
+    );
+    expect(moves.subarray(0, count)).toContain(push);
+  });
+
+  it("can recover a spent action only after collecting a potion", () => {
+    const position = packed([
+      [3, 2, mon(KIND_SPIRIT)],
+      [5, 4, mon(KIND_ANGEL)],
+      [5, 3, makeConsumableCell(CONS_BOTH)],
+      [1, 1, makeManaCell(MANA_BLACK)],
+    ]);
+    resetFastPosition(position, { whiteScore: 3, monsMoves: 3, actionsUsed: 1 });
+    const moves = new Int32Array(MAX_MOVES);
+    const keys = new Int32Array(MAX_MOVES);
+    const pool = index(0, 0);
+    const finishes = () =>
+      moves.subarray(0, generatePoolFinishes(position, moves, keys, pool));
+    const pickup = move([5, 4], [5, 3], 0, MOD_POTION)[0];
+    const push = encodeMove(MOVE_SPIRIT, index(3, 2), index(1, 1), pool, MOD_NONE);
+
+    expect(canUseAction(position)).toBe(false);
+    expect(finishes()).toContain(pickup);
+    expect(finishes()).not.toContain(push);
+    expect(applyFastMove(position, pickup)).toBe(-1);
+    expect(canUseAction(position)).toBe(true);
+    expect(finishes()).toContain(push);
+    expect(applyFastMove(position, push)).toBe(0);
+    expect(position.potions[0]).toBe(0);
   });
 
   it("only favors a last Spirit step if the turn stays open", () => {

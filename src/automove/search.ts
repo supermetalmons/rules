@@ -1,6 +1,6 @@
 import { MONS_MOVES_PER_TURN } from "../engine/board/config.js";
 import { BOARD_CELLS } from "../engine/board/geometry.js";
-import { COLOR_COUNT, at, i32 } from "./board.js";
+import { COLOR_COUNT, POOL_INDICES, at, i32 } from "./board.js";
 import { WIN_VALUE, evaluateWithTables } from "./evaluation.js";
 import {
   DEFAULT_EVAL_TABLES,
@@ -12,6 +12,8 @@ import {
   type EvalWeights,
 } from "./evaluation-weights.js";
 import { MAX_MOVES, TACTICAL_THRESHOLD, generateFinishes, generateMoves } from "./moves.js";
+import { shouldKeepPool, generatePoolFinishes } from "./pool-finishes.js";
+import { TurnSearch, canPlanTurns } from "./turn-search.js";
 import {
   FastPosition,
   FAST_MOVE_UNREPRESENTABLE,
@@ -50,8 +52,12 @@ const EVAL_CACHE_MASK = EVAL_CACHE_ENTRIES - 1;
 const EVAL_CACHE_EPOCH_LIMIT = 1 << 30;
 const TIMEOUT_CHECK_MASK = 2_047;
 const FINISH_NODE_LIMIT = 512;
+const POOL_NODE_LIMIT = 768;
 const INFINITY_SCORE = WIN_VALUE * 2;
 const NO_TIMEOUT = (): boolean => false;
+const PLY_SLOTS = { length: MAX_PLY + 1 };
+const moveBuffer = () => new Int32Array(MAX_MOVES);
+type StopReason = "win" | "limit" | "deadline" | "unsupported";
 type SearchOutcome = {
   readonly move: number;
   readonly score: number;
@@ -60,21 +66,18 @@ type SearchOutcome = {
   readonly supported: boolean;
 };
 
-type RootSearchOutcome = {
-  readonly move: number;
-  readonly score: number;
-  readonly selective: boolean;
+type RootSearchOutcome = Pick<SearchOutcome, "move" | "score"> & {
   readonly verifiedChallenger?: boolean;
-  readonly provenWin?: boolean;
 };
 
 export class FastSearcher {
-  readonly #positions: FastPosition[] = [];
-  readonly #moves: Int32Array[] = [];
-  readonly #orderKeys: Int32Array[] = [];
+  readonly #positions = Array.from(PLY_SLOTS, () => new FastPosition());
+  readonly #moves = Array.from(PLY_SLOTS, moveBuffer);
+  readonly #orderKeys = Array.from(PLY_SLOTS, moveBuffer);
   readonly #table = new TranspositionTable();
   readonly #moveCache = new MoveCache();
   readonly #manaCache = new ManaCache();
+  readonly #turns = new TurnSearch();
   readonly #killers = new Int32Array(MAX_PLY * 2);
   readonly #history = new Int32Array(COLOR_COUNT * BOARD_CELLS * BOARD_CELLS);
   readonly #moveAtPly = new Int32Array(MAX_PLY + 1);
@@ -89,19 +92,11 @@ export class FastSearcher {
   #windowThreat = 0;
   #nodes = 0;
   #nodeLimit = 0;
-  #stopped = false;
-  #unsupported = false;
+  #stop: StopReason | undefined;
   #selectiveEpoch = 0;
-  #turnEpoch = 0;
+  #winLength = 0;
+  #replyPool = 0;
   #checkTimeout: () => boolean = NO_TIMEOUT;
-
-  public constructor() {
-    for (let ply = 0; ply <= MAX_PLY; ply += 1) {
-      this.#positions.push(new FastPosition());
-      this.#moves.push(new Int32Array(MAX_MOVES));
-      this.#orderKeys.push(new Int32Array(MAX_MOVES));
-    }
-  }
 
   public get root(): FastPosition {
     return at(this.#positions, 0);
@@ -114,27 +109,17 @@ export class FastSearcher {
   ): SearchOutcome {
     const { maxDepth, maxNodes, tuning } = memoizedSearchLimits(limits);
     const normalizedWeights = memoizedNormalizedEvalWeights(weights);
-    this.#unsupported = false;
-    this.#cacheFutilityUpper = false;
+    this.#stop = undefined;
     this.#selectiveEpoch = 0;
-    this.#turnEpoch = 0;
     if (positionWinner(this.root) !== -1) {
-      return {
-        move: 0,
-        score: 0,
-        depth: 0,
-        nodes: 0,
-        supported: true,
-      };
+      return { move: 0, score: 0, depth: 0, nodes: 0, supported: true };
     }
 
     this.#tables = memoizedEvalTables(normalizedWeights);
     this.#cacheFutilityUpper = normalizedWeights === NORMAL_WEIGHTS;
     this.#tuning = tuning;
     this.#windowThreat = tuning.winsNextTurnThreat;
-    // Cached evaluations stay valid across searches: the cache key covers the whole
-    // position, so entries only go stale when the weights, the tuning's evaluation
-    // term, or the variant's static square layout change.
+    // The position key excludes the weights, threat tuning and static layout.
     const squaresChanged = !sameSquares(this.#evalCacheSquares, this.root.squares);
     if (
       normalizedWeights !== this.#evalCacheWeights ||
@@ -152,7 +137,6 @@ export class FastSearcher {
     }
     this.#nodes = 0;
     this.#nodeLimit = maxNodes;
-    this.#stopped = false;
     this.#checkTimeout = checkTimeout;
     this.#moveCache.beginSearch();
     try {
@@ -162,14 +146,15 @@ export class FastSearcher {
       let bestMove = 0;
       let bestScore = 0;
       let completedDepth = 0;
-      for (let depth = 1; depth <= maxDepth; depth += 1) {
+      let resumed = false;
+      for (let depth = 1; depth <= maxDepth && !this.#isStopped();) {
         if (depth === 2) {
           if (this.#nodes >= this.#nodeLimit || !this.#table.prepare(this.#checkTimeout, maxNodes)) {
-            this.#stopped = true;
+            this.#stop = this.#nodes >= this.#nodeLimit ? "limit" : "deadline";
             break;
           }
         }
-        if (depth === 3) {
+        if (depth === 3 && !resumed) {
           // Each pass needs at least the same allowance when its continuation becomes the next root.
           let setupBudget = FINISH_NODE_LIMIT;
           let length = 0;
@@ -182,13 +167,14 @@ export class FastSearcher {
           if (length === 0 && !this.#isStopped()) {
             length = this.#findFinish(0, maxDepth, this.#nodes + setupBudget);
           }
-          if (length !== 0) {
-            bestMove = i32(this.#moveAtPly, 0);
-            bestScore = WIN_VALUE - length + 1;
-            completedDepth = length;
-            break;
-          }
+          if (length) return this.#win(length);
           if (this.#isStopped()) break;
+          if (canPlanTurns(maxDepth, maxNodes)) {
+            length = this.#findPoolFinish(0, maxDepth);
+            if (length) return this.#win(length);
+            if (this.#isStopped()) break;
+            this.#nodeLimit = Math.trunc(maxNodes / 8);
+          }
         }
         let alphaStart = -INFINITY_SCORE;
         let betaStart = INFINITY_SCORE;
@@ -200,7 +186,6 @@ export class FastSearcher {
         let widenings = 0;
         while (
           !this.#isStopped() &&
-          outcome.provenWin !== true &&
           outcome.move !== 0 &&
           (outcome.score <= alphaStart || outcome.score >= betaStart) &&
           (alphaStart > -INFINITY_SCORE || betaStart < INFINITY_SCORE)
@@ -215,32 +200,47 @@ export class FastSearcher {
           }
           outcome = this.#searchRoot(depth, outcome.move, alphaStart, betaStart, bestMove);
         }
+        if (this.#isStopped("win")) return this.#win(this.#winLength);
         if (outcome.move === 0) break;
-        if (this.#isStopped()) {
-          if (
-            completedDepth === 0 ||
-            (this.#tables.learnedPro !== undefined &&
-              outcome.verifiedChallenger === true &&
-              // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-              !this.#unsupported)
-          ) {
-            bestMove = outcome.move;
-            bestScore = outcome.score;
-          }
-          break;
+        if (!this.#isStopped()) {
+          bestMove = outcome.move;
+          bestScore = outcome.score;
+          completedDepth = depth;
+          depth++;
+          continue;
         }
-        bestMove = outcome.move;
-        bestScore = outcome.score;
-        completedDepth = depth;
-        if (!outcome.selective && bestScore >= WIN_VALUE - MAX_PLY) break;
+        if (
+          completedDepth === 0 ||
+          (this.#tables.learnedPro !== undefined &&
+            outcome.verifiedChallenger &&
+            !this.#isStopped("unsupported"))
+        ) {
+          bestMove = outcome.move;
+          bestScore = outcome.score;
+        }
+        if (this.#nodeLimit === maxNodes || !this.#isStopped("limit")) break;
+        this.#nodeLimit = maxNodes;
+        this.#stop = undefined;
+        this.#replyPool = 0;
+        const plan = this.#turns.select(this.root, maxDepth, maxNodes, {
+          fallback: bestMove,
+          spend: () => this.#beginWorkUnit(),
+          evaluate: (position, lo, hi) => this.#evaluateStatic(position, lo, hi),
+          canWin: (position, depth, reply) => {
+            at(this.#positions, 1).copyFrom(position);
+            return (
+              this.#findFinish(1, depth + 1, this.#nodes + 96, MONS_MOVES_PER_TURN) !== 0 ||
+              this.#findFinish(1, depth + 1, this.#nodes + 96) !== 0 ||
+              this.#findPoolFinish(1, depth + 1, reply) !== 0
+            );
+          },
+        });
+        if (this.#turns.unsupported) this.#stop = "unsupported";
+        if (plan) return this.#result(plan.move, plan.score, plan.depth);
+        // All retained plans can lose while a pruned first move still defends.
+        resumed = true;
       }
-      return {
-        move: bestMove,
-        score: bestScore,
-        depth: completedDepth,
-        nodes: this.#nodes,
-        supported: !this.#unsupported,
-      };
+      return this.#result(bestMove, Math.min(bestScore, MAX_NONTERMINAL_SCORE), completedDepth);
     } finally {
       this.#tables = DEFAULT_EVAL_TABLES;
       this.#cacheFutilityUpper = false;
@@ -250,6 +250,14 @@ export class FastSearcher {
     }
   }
 
+  #result(move: number, score: number, depth: number): SearchOutcome {
+    return { move, score, depth, nodes: this.#nodes, supported: !this.#isStopped("unsupported") };
+  }
+
+  #win(length: number): SearchOutcome {
+    return this.#result(i32(this.#moveAtPly, 0), WIN_VALUE - length + 1, length);
+  }
+
   #searchRoot(
     depth: number,
     previousBest: number,
@@ -257,19 +265,14 @@ export class FastSearcher {
     betaStart: number,
     completedIncumbent: number,
   ): RootSearchOutcome {
-    const position = at(this.#positions, 0);
+    const position = this.root;
     const buffer = at(this.#moves, 0);
-    const count = generateMoves(position, buffer, at(this.#orderKeys, 0));
-    if (count === 0) {
-      return {
-        move: 0,
-        score: 0,
-        selective: false,
-      };
-    }
+    const rootKeys = at(this.#orderKeys, 0);
+    const count = generateMoves(position, buffer, rootKeys);
+    if (count === 0) return { move: 0, score: 0 };
     orderMoves(
       buffer,
-      at(this.#orderKeys, 0),
+      rootKeys,
       count,
       0,
       previousBest,
@@ -278,45 +281,24 @@ export class FastSearcher {
       this.#history,
       position.active * BOARD_CELLS * BOARD_CELLS,
     );
-    const rootKeys = at(this.#orderKeys, 0);
-
     let alpha = alphaStart;
     let bestMove = 0;
     let bestScore = -INFINITY_SCORE;
-    let bestSelective = false;
     let bestVerifiedChallenger = false;
     for (let index = 0; index < count; index += 1) {
       if (index >= 2) selectBest(buffer, rootKeys, index, count);
       const move = i32(buffer, index);
-      const turnEpoch = this.#turnEpoch;
       const winner = this.#prepareChild(position, move, 0);
-      let score: number;
-      let selectiveEpoch = this.#selectiveEpoch;
-      let selective: boolean;
-      let fullWindowCompleted = index === 0;
-      if (index === 0) {
+      const beta = index === 0 ? betaStart : alpha + 1;
+      let score = this.#searchPreparedChild(position, winner, 0, depth - 1, alpha, beta);
+      if (index !== 0 && score > alpha && !this.#isStopped()) {
         score = this.#searchPreparedChild(position, winner, 0, depth - 1, alpha, betaStart);
-        selective = this.#selectiveEpoch !== selectiveEpoch;
-      } else {
-        score = this.#searchPreparedChild(position, winner, 0, depth - 1, alpha, alpha + 1);
-        selective = this.#selectiveEpoch !== selectiveEpoch;
-        if (score > alpha && !this.#isStopped()) {
-          if (!selective && this.#turnEpoch === turnEpoch && score >= WIN_VALUE - MAX_PLY) {
-            return { move, score, selective: false, provenWin: true };
-          }
-          selectiveEpoch = this.#selectiveEpoch;
-          score = this.#searchPreparedChild(position, winner, 0, depth - 1, alpha, betaStart);
-          fullWindowCompleted = true;
-          selective = this.#selectiveEpoch !== selectiveEpoch;
-        }
       }
       if (this.#isStopped()) break;
       if (score > bestScore) {
         bestScore = score;
         bestMove = move;
-        bestSelective = selective;
         bestVerifiedChallenger =
-          fullWindowCompleted &&
           score > alpha &&
           completedIncumbent !== 0 &&
           i32(buffer, 0) === completedIncumbent &&
@@ -325,17 +307,8 @@ export class FastSearcher {
       }
       if (alpha >= betaStart) break;
     }
-    if (bestMove === 0) {
-      bestMove = i32(buffer, 0);
-      bestScore = 0;
-      bestSelective = true;
-    }
-    return {
-      move: bestMove,
-      score: bestScore,
-      selective: bestSelective,
-      verifiedChallenger: bestVerifiedChallenger,
-    };
+    if (bestMove === 0) return { move: i32(buffer, 0), score: 0 };
+    return { move: bestMove, score: bestScore, verifiedChallenger: bestVerifiedChallenger };
   }
 
   #prepareChild(parent: FastPosition, move: number, ply: number): number {
@@ -343,11 +316,7 @@ export class FastSearcher {
     child.copyFrom(parent);
     this.#moveAtPly[ply] = move;
     const winner = applyFastMove(child, move);
-    if (child.active !== parent.active) this.#turnEpoch += 1;
-    if (winner === FAST_MOVE_UNREPRESENTABLE) {
-      this.#unsupported = true;
-      this.#stopped = true;
-    }
+    if (winner === FAST_MOVE_UNREPRESENTABLE) this.#stop = "unsupported";
     return winner;
   }
 
@@ -362,12 +331,23 @@ export class FastSearcher {
     const child = at(this.#positions, ply + 1);
     if (winner === FAST_MOVE_UNREPRESENTABLE) return 0;
     if (winner !== -1) {
+      if (winner === this.root.active && this.#originalTurn(ply)) {
+        this.#winLength = ply + 1;
+        this.#stop = "win";
+      }
       return winner === parent.active ? WIN_VALUE - ply : -(WIN_VALUE - ply);
     }
     if (child.active === parent.active) {
       return this.#negamax(depth, ply + 1, alpha, beta);
     }
     return -this.#negamax(depth, ply + 1, -beta, -alpha);
+  }
+
+  #originalTurn(ply: number): boolean {
+    for (let i = 1; i <= ply; i++) {
+      if (at(this.#positions, i).active !== this.root.active) return false;
+    }
+    return true;
   }
 
   #negamax(depth: number, ply: number, alphaInput: number, beta: number): number {
@@ -512,38 +492,62 @@ export class FastSearcher {
       : 0;
   }
 
-  #findFinish(ply: number, maxDepth: number, limit: number, monLimit?: number): number {
-    if (ply === maxDepth || this.#nodes >= limit) return 0;
+  #findPoolFinish(ply: number, depth: number, reply = false): number {
+    const budget = ply === 0 || reply ? POOL_NODE_LIMIT : 96;
+    const start = reply ? this.#replyPool : 0;
+    for (let i = 0; i < POOL_INDICES.length; i++) {
+      const index = (start + i) % POOL_INDICES.length;
+      const pool = i32(POOL_INDICES, index);
+      this.#turns.beginPass();
+      const length = this.#findFinish(ply, depth, this.#nodes + budget, undefined, pool);
+      if (length && reply) this.#replyPool = index;
+      if (length || this.#isStopped()) return length;
+    }
+    return 0;
+  }
+
+  #findFinish(ply: number, maxDepth: number, limit: number, monLimit?: number, pool?: number): number {
+    if (ply === maxDepth || this.#nodes >= limit || this.#isStopped()) return 0;
     const position = at(this.#positions, ply);
     const moves = at(this.#moves, ply);
     const keys = at(this.#orderKeys, ply);
-    const count = generateFinishes(position, moves, keys, monLimit);
+    const count =
+      pool === undefined
+        ? generateFinishes(position, moves, keys, monLimit)
+        : generatePoolFinishes(position, moves, keys, pool);
     for (let i = 0; i < count; i += 1) {
       if (this.#nodes >= limit || !this.#beginWorkUnit()) break;
       selectBest(moves, keys, i, count);
       const winner = this.#prepareChild(position, i32(moves, i), ply);
       if (winner === position.active) return ply + 1;
       if (this.#isStopped()) return 0;
-      if (at(this.#positions, ply + 1).active !== position.active) continue;
-      const finish = this.#findFinish(ply + 1, maxDepth, limit, monLimit);
+      const child = at(this.#positions, ply + 1);
+      if (child.active !== position.active) continue;
+      if (pool !== undefined) {
+        const scalar = scalarIndex(child);
+        if (this.#turns.repeated(stateKeyLo(child, scalar), stateKeyHi(child, scalar))) continue;
+      }
+      const scored = child.whiteScore !== position.whiteScore || child.blackScore !== position.blackScore;
+      const nextPool = scored && pool !== undefined && !shouldKeepPool(child, pool) ? undefined : pool;
+      const finish = this.#findFinish(ply + 1, maxDepth, limit, monLimit, nextPool);
       if (finish !== 0) return finish;
     }
     return 0;
   }
 
-  #isStopped(): boolean {
-    return this.#stopped;
+  #isStopped(reason?: StopReason): boolean {
+    return reason === undefined ? this.#stop !== undefined : this.#stop === reason;
   }
 
   #beginWorkUnit(): boolean {
-    if (this.#stopped) return false;
+    if (this.#stop !== undefined) return false;
     if (this.#nodes >= this.#nodeLimit) {
-      this.#stopped = true;
+      this.#stop = "limit";
       return false;
     }
     this.#nodes += 1;
     if ((this.#nodes & TIMEOUT_CHECK_MASK) === 0 && this.#checkTimeout()) {
-      this.#stopped = true;
+      this.#stop = "deadline";
       return false;
     }
     return true;

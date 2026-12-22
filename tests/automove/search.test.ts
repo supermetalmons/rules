@@ -242,14 +242,14 @@ describe("packed automove search", () => {
     expect([...keys]).toEqual([27, 16]);
   });
 
-  it("adopts a fully verified Pro challenger when the next root move hits the cap", () => {
+  it("adopts a verified Pro challenger when the depth-eight iteration hits the cap", () => {
     const game = MonsGame.fromFen(VERIFIED_CHALLENGER_FEN, false);
     expect(game).toBeDefined();
     if (game === undefined) return;
 
     const profile = PACKED_SELECTION_PROFILES.pro;
     const outcome = loadedSearcher(game).search(
-      profile.limits,
+      { ...profile.limits, maxDepth: 8 },
       () => false,
       profile.weights,
     );
@@ -267,12 +267,12 @@ describe("packed automove search", () => {
     ).toBe("events");
   }, 15_000);
 
-  it("keeps bomb-fainted Demon replies representable", () => {
+  it("keeps bomb-fainted Demon replies representable in the tactical search", () => {
     const game = MonsGame.fromFen(BOMB_DEMON_FEN, false);
     expect(game).toBeDefined();
     if (game === undefined) return;
     const outcome = loadedSearcher(game).search(
-      PACKED_SELECTION_PROFILES.pro.limits,
+      { ...PACKED_SELECTION_PROFILES.pro.limits, maxDepth: 16 },
       () => false,
     );
 

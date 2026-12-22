@@ -50,9 +50,13 @@ Both entry points share the same rules engine. In TypeScript, use
 either game class. If you copy built files directly, keep `rules-core.js`
 beside the entry file.
 
-Fast, Normal, and Pro automove search is cooperatively time-bounded. Exact
-moves can vary with runtime timing, but returned suggestions are complete,
-legal, and do not mutate the source game.
+Automove looks for a win this turn, then compares plans against possible
+replies and follow-ups. Fast, Normal, and Pro have cooperative deadlines of
+50, 150, and 650 ms per suggestion. A call can run past its deadline and
+the selected move can vary with timing. Suggestions are complete, legal,
+and leave the source game unchanged. See the
+[playing-strength comparisons](https://github.com/supermetalmons/rules/blob/main/docs/automove-strength.md)
+for results and timing measurements.
 
 Published JavaScript targets ES2022 and automove uses the Web-standard
 `performance.now()` clock. Node.js 22.13 through 22.x, or Node.js 24 or newer,

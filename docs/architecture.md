@@ -77,6 +77,7 @@ Automove is one flat packed-search implementation:
 | `moves`, `move-cache`, `ordering`                     | Complete-move generation, per-search move lists and deterministic ordering       |
 | `evaluation-weights`, `mana-evaluation`, `evaluation` | Validated weights, reusable mana features, attack data, and position scoring     |
 | `search-tuning`, `transposition`, `search`            | Search limits, bounded caches, iterative deepening, and selective PVS/negamax    |
+| `pool-finishes`, `turn-search`                        | Routes to individual pools, complete turns, replies, and follow-ups              |
 | `selector`                                            | Public preference profiles, deadlines, and optional searcher reuse               |
 | `suggestion`                                          | Source-pure application checks and deterministic legal fallback                  |
 
@@ -88,37 +89,183 @@ The public profiles are fixed:
 | Normal     |            150 ms |                  184,000 |                35% | None             |
 | Pro        |            650 ms |                2,000,000 |                25% | Frozen mon PST   |
 
-Search is cooperative, so runtime, JIT, cache, and garbage-collection timing
-can change a live selection. Reaching the deadline normally retains the
-supported nonzero move from the last completed iteration. Pro may instead adopt
-a strictly better root challenger from the interrupted iteration, but only
-after that challenger displaced the prior incumbent in a completed full-window
-re-search. Fast and Normal do not use this rule. If no supported move is
-available, the packed state is unsupported, allocation fails, or a selected
-move cannot be applied, `suggestion` returns the first deterministic complete
-legal move. Suggestions must remain legal and leave the source game
-byte-for-byte unchanged.
+All stages share one work counter and a cooperative deadline. Runtime, JIT,
+cache and garbage-collection timing can change a live selection. If no supported
+move is available, allocation fails or the selected move cannot be applied,
+`suggestion` returns the first deterministic complete legal move. Suggestions
+must leave the source game byte-for-byte unchanged.
 
-A completed winning scout with no turn handoff or selective pruning ends
-search immediately in every mode. It skips the full-window re-search and
-aspiration widening that would only refine the winning score. Static
-evaluations and stored nonterminal bounds cannot reach the terminal score
-band. The handoff guard excludes cross-turn claims whose suggestion tree
-may omit a legal early mana defense.
+### Tactical search
 
-After depth two, every mode can spend up to 512 of its remaining work units
-looking for a win this turn. It tries direct routes with increasing numbers
+Iterative deepening provides a legal move while the search looks for a win.
+On interruption it keeps the last completed iteration. Pro can also adopt a
+strictly better root challenger if a completed full-window re-search displaced
+the prior incumbent.
+
+Tactical search stops when an applied move wins for the original player
+and every position on the path has the same active player. The search keeps
+the first move of that path and reports its length. Pruning other branches
+does not affect a win already reached on the board. A search across turns
+can omit a legal early mana defense. Such a score cannot bypass planning
+and is capped below the winning band if the search falls back to the tactical
+move.
+
+After depth two, every mode can spend up to 512 work units on the first set
+of scoring routes. It tries direct routes with increasing numbers
 of mon steps, then considers setup moves such as spending a potion for
 another push or clearing a pool. Each shorter pass gets 16 units, the
 full-movement pass gets 128, and the rest are reserved for setups. Fixed
 allowances keep earlier passes from consuming the work needed to find the
 same continuation on the next call.
 
-The search counts each available mana once when estimating how many points
-are in reach. It verifies candidates by playing the moves, charges each move
-to the normal budget and stops a line at a turn change. A win requires a
-terminal position for the original player. Otherwise ordinary search continues
-with the remaining budget.
+Next, each pool gets a separate pass of up to 768 units. Each pass estimates
+the points in reach across all pools and counts each mana once. A Drainer
+delivery at one pool can combine with a Spirit assist at another. The search
+allows for the return trip from a pool when multiple deliveries are needed.
+It ranks Drainer routes by steps per point needed. Ties favor more points,
+then usually a pickup near the midpoint between the Drainer and pool,
+then a shorter walk to the pickup. When three or more points are needed,
+it reserves friendly mana that can score with a single regular step.
+
+A Drainer beside a pool can exchange friendly mana, deliver the replacement,
+then score the dropped mana with a regular move. To set up this exchange
+with two pickups, it favors collecting the mana farther from the midpoint
+first. The Spirit can boost the carrier or bring the replacement closer.
+Trading one two-point mana for another on the chosen route keeps its
+priority. After scoring, the search usually considers all pools together.
+It keeps looking at the same pool if the opposing Drainer beside it still
+holds friendly mana that an attack or Spirit exchange could release, or
+if the Drainer scores there and the Spirit can still push twice toward
+the same pool.
+When a second friendly mana is two squares away, walking the first point
+home can save both actions for that second delivery.
+
+The search checks for a clear shortest path when ranking carrier steps
+toward a pool or a replacement pickup. It can move an ally out of the
+way or use a spare step to line up an attack on a blocker. When the
+Drainer already carries enough points to win, the search looks for a
+blocker on its route before targeting another carrier. A Spirit can push
+a guarded occupant directly. Pushing the guard only gets the same priority
+when the Spirit has a second push available. If an ally cannot leave the
+pool, the search can make room by moving another ally or pushing an enemy
+away before the final mana step.
+
+Among equally valuable Spirit targets the search favors one already in
+range, but a blocked pool or a nearby opposing carrier can make a shorter
+push preferable. The Drainer and Spirit share a movement budget.
+If walking to the pickup and pool would leave too few steps for
+the Spirit to reach a separate push, the search can try the Spirit first.
+A carrier can walk to save a Spirit action when that leaves enough
+movement for the next assist. If the carrier already holds enough points
+to win and needs a boost, the search saves it before considering a push
+on loose friendly mana. When the Spirit needs all remaining steps
+to reach a blocked pool, a spare push can clear the pool or move mana
+sideways around a blocker. If every push is needed to advance the mana,
+the search prefers to move the ally off the pool and away from the
+Spirit's approach. It checks for another mana that could win with fewer
+pushes before spending that step. Potion detours must leave enough movement
+to get into range for both the first and last pushes. A Spirit that spent
+its action can prioritize an immediate potion pickup over a bomb. Only
+playing the pickup grants the extra action. The search charges every
+simulated move to the shared budget, stops at a turn change and requires
+a win by the original player.
+
+### Planning complete turns
+
+All public profiles allow at least 21 plies and 32,768 work units. At these
+limits the search checks the individual pools and can plan three ordinary
+turns. After the scoring passes, iterative deepening runs up to one eighth
+of the original work limit, including work already spent. If it reaches that
+limit without finding a win, beam search takes over. A timeout or
+unsupported state stops both stages. Shallower or smaller internal searches
+use the tactical search alone.
+
+The beam keeps several promising positions after each move. Turns can differ
+in length, so the search collects finished turns separately and retains the
+first move of each line. The table shows the beam widths and how many plans
+and replies the search normally compares.
+
+| Mode   | Own beam | Initial plans | Reply beam | Replies per turn | Follow-up beam |
+| ------ | -------: | ------------: | ---------: | ---------------: | -------------: |
+| Fast   |       26 |            20 |          6 |                2 |              4 |
+| Normal |       68 |            44 |         14 |                2 |              7 |
+| Pro    |      188 |            92 |         52 |                3 |             22 |
+
+The planner values a centrally placed, awake Angel that can protect a
+Drainer on either flank. The bonus per square toward the center falls from
+1,900 at 0–0 to 300 when either player reaches four points. To try different
+plans, the search groups multi-move turn endings by evaluation, keeping the
+best in each band of 160 units in Fast and Normal or 52 in Pro.
+
+The planner keeps extra completed turns up to the width of its own beam.
+When only one move remains, it keeps every generated choice. A second
+list saves alternatives that lost a score comparison within a band but
+started with a different move. It keeps at most one per first move and
+band, with the same size limit as the main list. The planner checks the
+main list first. If every initial plan loses, it keeps checking until a
+plan survives, both lists run out or the search hits its budget.
+
+Before searching a reply or follow-up, the planner checks for a win in that
+turn with up to 96 units each for direct routes and setups. Each pool gets
+up to 768 units for the opponent's reply, regardless of the length of the
+original plan, and 96 for the follow-up. When a pool check finds a winning
+reply, subsequent replies try that pool first. The search resets this
+ordering for each suggestion. A winning reply rules out the plan. For
+each remaining plan the search takes the worst sampled reply. It weights
+the positions after the original turn, the reply and the best follow-up
+at 18%, 42% and 40%, respectively, from the original player's perspective.
+A later win depends on which replies were sampled, so its contribution
+is capped below the terminal band.
+
+If every retained plan loses, the planner tries to interrupt the scoring
+route. With one to three mon steps left and the regular action spent, it
+first tries walking and then moving mana. It considers each first step,
+favoring pickups and squares beside loose mana. Swapping identical mana
+earns a pickup bonus only if the swap leaves the loose mana farther from
+a pool. The planner checks moves of the mana nearest a pool first,
+preserving generation order at equal distances. With multiple steps it
+also favors blocking a pool, its entrance or an opposing Drainer or
+Spirit. If the opposing Drainer is on a pool, the search looks for a
+block on the square where a push could bring mana within two steps.
+It keeps up to the mode's own beam width of positions after each
+subsequent step.
+
+If that pass finds no defense or does not apply, a beam of four positions
+looks for attacks on the opposing Spirit and Drainer, including attacks
+paid for with a potion. It checks for an open attack square before
+committing to an approach. When an awake Drainer away from a pool
+can walk to a pickup and score, the planner favors removing the opposing
+Spirit over moving the mana or attacking the empty Drainer. The approach
+to an empty Drainer gets lower priority when even one Spirit push would
+leave it too far from a delivery.
+
+The planner also tries to block a pool or push a carrier away from
+the open pools. If the opposing Drainer carries the winning
+points, the planner can bring the Angel alongside an ally already
+blocking a shortest route. When the opposing Drainer wakes next turn, the
+planner considers taking loose mana near a pool or within reach of a
+walk and Spirit pushes. When the opponent can collect and deliver mana
+by walking, the Spirit can move the mana away. The planner ranks an
+approach for this push below a direct attack and favors pushes that
+lengthen the opponent's shortest remaining delivery.
+
+The planner checks the opponent's scoring routes and replies before it
+accepts a defense. If planning yields no move and work remains, tactical
+search resumes at the interrupted depth with its existing tables. All
+passes share the original work limit and deadline.
+
+The planner retains the best completed comparison on interruption. If none
+finished, it normally keeps the tactical move. When that move ends the turn
+and allows a known winning reply, the planner can instead keep another
+one-move handoff whose reply search finished without finding a win. It uses
+the handoff's score if the follow-up is interrupted.
+
+Each simulated move costs one unit and each evaluation costs another.
+Each searcher has a 192 KiB table for positions
+already visited in one pass. Both key words and the pass number must match.
+Position buffers grow on demand and are reused by the next search.
+
+### Evaluation and caching
 
 The shipped search keeps aspiration windows for Fast and Normal, bounded
 transposition data for selective nodes, deterministic ordering for commuting
@@ -215,15 +362,15 @@ as high as that estimate. The tag separates these entries from verified bounds
 and preserves selectivity on every hit.
 
 The active deterministic contract is
-[automove decisions v21](../test-data/automove-decisions/v21/README.md). It covers
-13 states across all three preferences, or 39 decisions, with
-`performance.now()` fixed at zero. The tests also replay all 26 Fast and
+[automove decisions v22](../test-data/automove-decisions/v22/README.md). It covers
+18 states across all three preferences, or 54 decisions, with
+`performance.now()` fixed at zero. The tests also replay all 36 Fast and
 Normal decisions with fresh searchers so each uses its compact table.
 The READMEs and manifests beside every
 protected automove corpus contain the historical provenance; do not duplicate
 or rewrite that history here.
 
-See the [paired comparison](automove-strength.md) for v21 results and instructions
+See the [paired comparison](automove-strength.md) for v22 results and instructions
 for running the same matches against an earlier build.
 
 Historical promotion results and provenance corrections are in the
