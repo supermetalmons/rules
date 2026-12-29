@@ -16,7 +16,7 @@ import {
 import { locationEquals } from "../board/geometry.js";
 import { copyRulesCounters, projectEventCounters } from "./event-counters.js";
 import { shouldAdvanceTurn, winnerForState } from "./legality.js";
-import type { MutableRulesState } from "./state.js";
+import type { MutableRulesState, RulesState } from "./state.js";
 
 type EventReduction = {
   readonly events: Event[];
@@ -30,7 +30,7 @@ type EventReduction = {
  * cannot apply a move that would need another turn number.
  */
 export function canApplyRulesEvents(
-  state: MutableRulesState,
+  state: RulesState,
   events: readonly Event[],
 ): boolean {
   const counters = copyRulesCounters(state);

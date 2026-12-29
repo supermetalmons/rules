@@ -122,7 +122,7 @@ function replayGame(record: CompleteGameRecord, line: number): void {
 
       let output;
       try {
-        output = game.processInput(parsedInputs, false, false);
+        output = game.processInput(parsedInputs);
       } catch (error) {
         fail(
           `line ${line} turn ${turnIndex + 1} input ${inputIndex + 1} threw: ${errorMessage(error)}\n` +

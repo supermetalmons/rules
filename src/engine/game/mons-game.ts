@@ -2,16 +2,10 @@ import { Board, MutableBoard } from "../board/storage.js";
 import {
   AvailableMoveKind,
   Color,
-  NextInputKind,
   MAX_INPUTS_PER_MOVE,
-  inputChainKey,
-  inputKey,
-  itemKey,
   otherColor,
   type Event,
   type Input,
-  type Item,
-  type NextInput,
   type Output,
 } from "../model/domain.js";
 import {
@@ -24,36 +18,22 @@ import {
 import { gameFen, parseGameFen, type GameFenState } from "../codec/game-board.js";
 import { applyRulesEvents, canApplyRulesEvents } from "../rules/event-reducer.js";
 import type { MutableRulesState } from "../rules/state.js";
-import { locationIndex, type Location } from "../board/geometry.js";
-import { CACHE_MISS, RulesQueryCache, type InputStageResult } from "./query-cache.js";
 import {
   GameHistory,
   type HistoryReplacement,
   type VerboseTrackingEntity,
 } from "./history.js";
 import {
-  canPlayerMoveMana,
-  canPlayerMoveMon,
-  canPlayerUseAction,
   currentPlayerPotions,
   isFirstTurnState,
   winnerForState,
 } from "../rules/legality.js";
-import {
-  DEFAULT_SUGGESTED_START_INPUT_OPTIONS,
-  nextInputsFromLocations,
-  type SuggestedStartInputOptions,
-} from "./input-support.js";
-import { generateSecondInputOptions } from "./input-options.js";
-import { compileSecondInput, compileThirdInput } from "./event-compilation.js";
-import { suggestedInputToStartWith } from "./start-inputs.js";
-import { dispatchStagedInput } from "./staged-input.js";
+import { InputResolver, type InputIntent } from "./staged-input.js";
 
 export class MonsGame {
-  #state: MutableRulesState;
+  readonly #state: MutableRulesState;
   #history: GameHistory;
-  readonly #queryCache: RulesQueryCache;
-  readonly #stagedInputContext: Parameters<typeof dispatchStagedInput>[0];
+  readonly #resolver: InputResolver;
 
   public constructor(
     withVerboseTracking = false,
@@ -74,16 +54,7 @@ export class MonsGame {
       turnNumber: 1,
     };
     this.#history = new GameHistory(withVerboseTracking);
-    this.#queryCache = new RulesQueryCache();
-    this.#stagedInputContext = {
-      board: () => this.board,
-      requiresCounterCapacityFiltering: () => this.#requiresCounterCapacityFiltering(),
-      secondInputOptions: (...args) => this.#secondInputOptions(...args),
-      processSecondInput: (...args) => this.#processSecondInput(...args),
-      processThirdInput: (...args) => this.#processThirdInput(...args),
-      applicableInputOptions: (...args) => this.#applicableInputOptions(...args),
-      resolveEvents: (...args) => this.#resolveEvents(...args),
-    };
+    this.#resolver = new InputResolver(this.#state);
   }
 
   public get board(): Board {
@@ -215,7 +186,7 @@ export class MonsGame {
   }
 
   public invalidateProcessInputCache(): void {
-    this.#queryCache.invalidate();
+    this.#resolver.invalidate();
   }
 
   #updateWith(state: GameFenState): void {
@@ -228,84 +199,17 @@ export class MonsGame {
     return this.#history.canTakeback(this.activeColor, color);
   }
 
-  public processInput(
-    input: readonly Input[],
-    doNotApplyEvents: boolean,
-    oneOptionEnough: boolean,
-  ): Output {
-    return this.processInputWithStartOptions(
-      input,
-      doNotApplyEvents,
-      oneOptionEnough,
-      undefined,
-    );
-  }
-
-  public processInputWithStartOptions(
-    input: readonly Input[],
-    doNotApplyEvents: boolean,
-    oneOptionEnough: boolean,
-    suggestedStartOptions: SuggestedStartInputOptions | undefined,
-  ): Output {
-    return this.#processInputInternal(
-      input,
-      doNotApplyEvents,
-      oneOptionEnough,
-      suggestedStartOptions ?? DEFAULT_SUGGESTED_START_INPUT_OPTIONS,
-    );
-  }
-
-  /**
-   * Resolve only the input grammar, without recursively filtering completions
-   * for numeric-capacity failures. Automove's emergency fallback uses this to
-   * walk candidates in stable order and stop at the first applicable leaf.
-   */
-  public inspectInputGrammar(
-    input: readonly Input[],
-    suggestedStartOptions: SuggestedStartInputOptions,
-  ): Output {
-    return this.#processInputInternal(input, true, false, suggestedStartOptions, false);
-  }
-
-  #processInputInternal(
-    input: readonly Input[],
-    doNotApplyEvents: boolean,
-    oneOptionEnough: boolean,
-    suggestedStartOptions: SuggestedStartInputOptions,
-    filterCounterCapacityOptions = true,
-  ): Output {
+  public processInput(input: readonly Input[], intent: InputIntent = "play"): Output {
     if (input.length > MAX_INPUTS_PER_MOVE || this.winnerColor() !== undefined) {
       return { kind: "invalid-input" };
     }
-    if (input.length === 0) {
-      const key =
-        (filterCounterCapacityOptions ? 2 : 0) |
-        (suggestedStartOptions.includeManaStartsWithPotionAction ? 1 : 0);
-      const cached = this.#queryCache.getStartSuggestion(key);
-      if (cached !== undefined) {
-        return cached;
-      }
-      const output = suggestedInputToStartWith(this, suggestedStartOptions, (inputs) =>
-        this.#processInputInternal(
-          inputs,
-          true,
-          true,
-          suggestedStartOptions,
-          filterCounterCapacityOptions,
-        ),
-      );
-      this.#queryCache.setStartSuggestion(key, output);
-      return output;
-    }
-
-    const firstInput = input[0];
-    if (input.length === 1 && firstInput?.kind === "takeback") {
+    if (input.length === 1 && input[0]?.kind === "takeback") {
       const color = this.activeColor;
       const fen = this.#history.takebackFen(color, color);
       if (fen === undefined) return { kind: "invalid-input" };
       const previous = parseGameFen(fen);
       if (previous === undefined) return { kind: "invalid-input" };
-      if (!doNotApplyEvents) {
+      if (intent === "play") {
         const prepared = this.#history.prepareTakeback(color, color);
         if (prepared === undefined) return { kind: "invalid-input" };
         this.#updateWith(previous);
@@ -314,167 +218,10 @@ export class MonsGame {
       return { kind: "events", events: [{ kind: "takeback" }] };
     }
 
-    return dispatchStagedInput(
-      this.#stagedInputContext,
-      input,
-      doNotApplyEvents,
-      oneOptionEnough,
-      suggestedStartOptions,
-      filterCounterCapacityOptions,
-    );
-  }
-
-  #requiresCounterCapacityFiltering(): boolean {
-    return (
-      this.turnNumber === Number.MAX_SAFE_INTEGER ||
-      this.whitePotionsCount === Number.MAX_SAFE_INTEGER ||
-      this.blackPotionsCount === Number.MAX_SAFE_INTEGER
-    );
-  }
-
-  #applicableInputOptions(
-    prefix: readonly Input[],
-    options: NextInput[],
-    suggestedStartOptions: SuggestedStartInputOptions,
-    required: boolean,
-    oneOptionEnough: boolean,
-  ): NextInput[] {
-    if (!required) return options;
-    const applicable = (option: NextInput): boolean =>
-      this.#hasApplicableCompletion([...prefix, option.input], suggestedStartOptions);
-    if (!oneOptionEnough) return options.filter(applicable);
-    const first = options.find(applicable);
-    return first === undefined ? [] : [first];
-  }
-
-  #hasApplicableCompletion(
-    inputs: readonly Input[],
-    suggestedStartOptions: SuggestedStartInputOptions,
-  ): boolean {
-    const cacheKey = `${suggestedStartOptions.includeManaStartsWithPotionAction ? 1 : 0}|${inputChainKey(inputs)}`;
-    const cached = this.#queryCache.getCompletionViability(cacheKey);
-    if (cached !== undefined) return cached;
-
-    const output = this.#processInputInternal(
-      inputs,
-      true,
-      false,
-      suggestedStartOptions,
-      false,
-    );
-    const applicable = (() => {
-      switch (output.kind) {
-        case "invalid-input":
-          return false;
-        case "events":
-          return canApplyRulesEvents(this.#state, output.events);
-        case "locations-to-start-from":
-          return output.locations.some((at) =>
-            this.#hasApplicableCompletion(
-              [...inputs, { kind: "location", location: at }],
-              suggestedStartOptions,
-            ),
-          );
-        case "next-input-options":
-          return output.nextInputs.some((option) =>
-            this.#hasApplicableCompletion(
-              [...inputs, option.input],
-              suggestedStartOptions,
-            ),
-          );
-      }
-    })();
-    this.#queryCache.setCompletionViability(cacheKey, applicable);
-    return applicable;
-  }
-
-  #secondInputOptions(
-    startLocation: Location,
-    startItem: Item,
-    cacheComputed: boolean,
-    specificLocation: Location | undefined,
-  ): NextInput[] {
-    const cacheKey = String(locationIndex(startLocation));
-    const cached = this.#queryCache.getSecondInputOptions(cacheKey);
-    if (cached !== undefined) {
-      return cached;
-    }
-
-    const options = generateSecondInputOptions(
-      this,
-      startLocation,
-      startItem,
-      specificLocation,
-    );
-
-    if (cacheComputed) {
-      this.#queryCache.setSecondInputOptions(cacheKey, options);
-    }
-    return options;
-  }
-
-  #processSecondInput(
-    kind: NextInputKind,
-    startItem: Item,
-    startLocation: Location,
-    targetLocation: Location,
-    cacheComputed: boolean,
-  ): InputStageResult {
-    const cacheKey = `${kind}|${itemKey(startItem)}|${locationIndex(startLocation)}|${locationIndex(
-      targetLocation,
-    )}`;
-    const cached = this.#queryCache.lookupSecondStage(cacheKey);
-    if (cached !== CACHE_MISS) {
-      return cached;
-    }
-    const computed = compileSecondInput(
-      this,
-      kind,
-      startItem,
-      startLocation,
-      targetLocation,
-    );
-    if (cacheComputed) {
-      this.#queryCache.setSecondStage(cacheKey, computed);
-    }
-    return computed;
-  }
-
-  #processThirdInput(
-    thirdInput: NextInput,
-    startItem: Item,
-    startLocation: Location,
-    targetLocation: Location,
-    cacheComputed: boolean,
-  ): InputStageResult {
-    const cacheKey = `${inputKey(thirdInput.input)}|${thirdInput.kind}|${
-      thirdInput.actorMonItem === undefined ? "" : itemKey(thirdInput.actorMonItem)
-    }|${itemKey(startItem)}|${locationIndex(startLocation)}|${locationIndex(targetLocation)}`;
-    const cached = this.#queryCache.lookupThirdStage(cacheKey);
-    if (cached !== CACHE_MISS) {
-      return cached;
-    }
-    const computed = compileThirdInput(
-      this.board,
-      thirdInput,
-      startItem,
-      startLocation,
-      targetLocation,
-    );
-    if (cacheComputed) {
-      this.#queryCache.setThirdStage(cacheKey, computed);
-    }
-    return computed;
-  }
-
-  #resolveEvents(events: readonly Event[], doNotApplyEvents: boolean): Output {
-    if (doNotApplyEvents) {
-      return { kind: "events", events };
-    }
-    const applied = this.applyAndAddResultingEvents(events);
-    return applied === undefined
-      ? { kind: "invalid-input" }
-      : { kind: "events", events: applied };
+    const output = this.#resolver.resolve(input, intent);
+    if (intent !== "play" || output.kind !== "events") return output;
+    const events = this.applyAndAddResultingEvents(output.events);
+    return events ? { kind: "events", events } : { kind: "invalid-input" };
   }
 
   public applyAndAddResultingEvents(events: readonly Event[]): Event[] | undefined {
@@ -496,15 +243,6 @@ export class MonsGame {
       winner: reduction.winner,
     });
     return reduction.events;
-  }
-
-  public nextInputsFromLocations(
-    locations: readonly Location[],
-    kind: NextInputKind,
-    specific: Location | undefined,
-    filter: (location: Location) => boolean,
-  ): NextInput[] {
-    return nextInputsFromLocations(locations, kind, specific, filter);
   }
 
   public availableMoveKinds(): Map<AvailableMoveKind, number> {
@@ -552,17 +290,5 @@ export class MonsGame {
 
   public playerPotionsCount(): number {
     return currentPlayerPotions(this);
-  }
-
-  public playerCanMoveMon(): boolean {
-    return canPlayerMoveMon(this);
-  }
-
-  public playerCanMoveMana(): boolean {
-    return canPlayerMoveMana(this);
-  }
-
-  public playerCanUseAction(): boolean {
-    return canPlayerUseAction(this);
   }
 }

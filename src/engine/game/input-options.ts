@@ -16,278 +16,154 @@ import {
   isSpiritTargetAllowed,
   itemMon,
   otherColor,
-  type Color,
   type Item,
+  type Mon,
   type NextInput,
 } from "../model/domain.js";
-import { isLocationGuardedByAngelLocation } from "./input-support.js";
 import {
+  nextInputsFromLocations,
+  isLocationGuardedByAngelLocation,
+} from "./input-support.js";
+import {
+  canPlayerMoveMana,
+  canPlayerMoveMon,
+  canPlayerUseAction,
   regularManaMoveDestinationAllowed,
   regularSquareForMovement,
 } from "../rules/legality.js";
+import type { RulesState } from "../rules/state.js";
 
-type InputOptionGame = {
-  readonly board: Board;
-  readonly activeColor: Color;
-  playerCanMoveMon(): boolean;
-  playerCanMoveMana(): boolean;
-  playerCanUseAction(): boolean;
-  nextInputsFromLocations(
-    locations: readonly Location[],
-    kind: NextInputKind,
-    specific: Location | undefined,
-    filter: (location: Location) => boolean,
-  ): NextInput[];
-};
+type MonItem = Extract<Item, { mon: Mon }>;
 
-export function generateSecondInputOptions(
-  game: InputOptionGame,
-  startLocation: Location,
-  startItem: Item,
-  specificLocation: Location | undefined,
-): NextInput[] {
-  const startSquare = game.board.squareAt(startLocation);
-  const options: NextInput[] = [];
-
-  switch (startItem.kind) {
-    case "mon": {
-      const mon = startItem.mon;
-      if (mon.color !== game.activeColor || isMonFainted(mon)) {
-        break;
-      }
-      if (game.playerCanMoveMon()) {
-        options.push(
-          ...game.nextInputsFromLocations(
-            nearbyLocations(startLocation),
-            NextInputKind.MonMove,
-            specificLocation,
-            (at) => {
-              const item = game.board.get(at);
-              const square = game.board.squareAt(at);
-              let itemAllows: boolean;
-              switch (item?.kind) {
-                case "mon":
-                case "mon-with-mana":
-                case "mon-with-consumable":
-                  itemAllows = false;
-                  break;
-                case "mana":
-                  itemAllows = mon.kind === MonKind.Drainer;
-                  break;
-                case "consumable":
-                case undefined:
-                  itemAllows = true;
-                  break;
-              }
-              if (!itemAllows) {
-                return false;
-              }
-              switch (square.kind) {
-                case "regular":
-                case "consumable-base":
-                case "mana-base":
-                case "mana-pool":
-                  return true;
-                case "supermana-base":
-                  return (
-                    mon.kind === MonKind.Drainer &&
-                    (item === undefined ||
-                      (item.kind === "mana" && item.mana.kind === "supermana"))
-                  );
-                case "mon-base":
-                  return square.monKind === mon.kind && square.color === mon.color;
-              }
-            },
-          ),
-        );
-      }
-
-      if (startSquare.kind !== "mon-base" && game.playerCanUseAction()) {
-        switch (mon.kind) {
-          case MonKind.Angel:
-          case MonKind.Drainer:
-            break;
-          case MonKind.Mystic: {
-            const opponentsAngelLocation = game.board.findAwakeAngel(
-              otherColor(game.activeColor),
-            );
-            options.push(
-              ...game.nextInputsFromLocations(
-                mysticReachableLocations(startLocation),
-                NextInputKind.MysticAction,
-                specificLocation,
-                (at) => {
-                  const item = game.board.get(at);
-                  if (
-                    item === undefined ||
-                    isLocationGuardedByAngelLocation(opponentsAngelLocation, at)
-                  ) {
-                    return false;
-                  }
-                  const targetMon = itemMon(item);
-                  return (
-                    targetMon !== undefined &&
-                    mon.color !== targetMon.color &&
-                    !isMonFainted(targetMon)
-                  );
-                },
-              ),
-            );
-            break;
-          }
-          case MonKind.Demon: {
-            const opponentsAngelLocation = game.board.findAwakeAngel(
-              otherColor(game.activeColor),
-            );
-            options.push(
-              ...game.nextInputsFromLocations(
-                demonReachableLocations(startLocation),
-                NextInputKind.DemonAction,
-                specificLocation,
-                (at) => {
-                  const item = game.board.get(at);
-                  const between = locationBetween(startLocation, at);
-                  const betweenSquare = game.board.squareAt(between);
-                  if (
-                    item === undefined ||
-                    isLocationGuardedByAngelLocation(opponentsAngelLocation, at) ||
-                    game.board.get(between) !== undefined ||
-                    betweenSquare.kind === "supermana-base" ||
-                    betweenSquare.kind === "mon-base"
-                  ) {
-                    return false;
-                  }
-                  const targetMon = itemMon(item);
-                  return (
-                    targetMon !== undefined &&
-                    mon.color !== targetMon.color &&
-                    !isMonFainted(targetMon)
-                  );
-                },
-              ),
-            );
-            break;
-          }
-          case MonKind.Spirit:
-            options.push(
-              ...game.nextInputsFromLocations(
-                spiritReachableLocations(startLocation),
-                NextInputKind.SpiritTargetCapture,
-                specificLocation,
-                (at) => {
-                  const item = game.board.get(at);
-                  if (item === undefined) {
-                    return false;
-                  }
-                  return isSpiritTargetAllowed(item);
-                },
-              ),
-            );
-            break;
-        }
-      }
-      break;
-    }
-    case "mana":
-      if (
-        startItem.mana.kind === "regular" &&
-        startItem.mana.color === game.activeColor &&
-        game.playerCanMoveMana()
-      ) {
-        options.push(
-          ...game.nextInputsFromLocations(
-            nearbyLocations(startLocation),
-            NextInputKind.ManaMove,
-            specificLocation,
-            (at) => regularManaMoveDestinationAllowed(game.board, at),
-          ),
-        );
-      }
-      break;
-    case "mon-with-mana":
-      if (startItem.mon.color === game.activeColor && game.playerCanMoveMon()) {
-        options.push(
-          ...game.nextInputsFromLocations(
-            nearbyLocations(startLocation),
-            NextInputKind.MonMove,
-            specificLocation,
-            (at) => {
-              const item = game.board.get(at);
-              const square = game.board.squareAt(at);
-              switch (item?.kind) {
-                case "mon":
-                case "mon-with-mana":
-                case "mon-with-consumable":
-                  return false;
-                case "mana":
-                case "consumable":
-                  return true;
-                case undefined:
-                  if (regularSquareForMovement(square)) {
-                    return true;
-                  }
-                  return (
-                    square.kind === "supermana-base" &&
-                    startItem.mana.kind === "supermana"
-                  );
-              }
-            },
-          ),
-        );
-      }
-      break;
-    case "mon-with-consumable": {
-      const mon = startItem.mon;
-      if (mon.color !== game.activeColor) {
-        break;
-      }
-      if (game.playerCanMoveMon()) {
-        options.push(
-          ...game.nextInputsFromLocations(
-            nearbyLocations(startLocation),
-            NextInputKind.MonMove,
-            specificLocation,
-            (at) => {
-              const item = game.board.get(at);
-              const square = game.board.squareAt(at);
-              switch (item?.kind) {
-                case "mon":
-                case "mana":
-                case "mon-with-mana":
-                case "mon-with-consumable":
-                  return false;
-                case "consumable":
-                  return true;
-                case undefined:
-                  return regularSquareForMovement(square);
-              }
-            },
-          ),
-        );
-      }
-      if (startItem.consumable === Consumable.Bomb) {
-        options.push(
-          ...game.nextInputsFromLocations(
-            bombReachableLocations(startLocation),
-            NextInputKind.BombAttack,
-            specificLocation,
-            (at) => {
-              const item = game.board.get(at);
-              const targetMon = item === undefined ? undefined : itemMon(item);
-              return (
-                targetMon !== undefined &&
-                mon.color !== targetMon.color &&
-                !isMonFainted(targetMon)
-              );
-            },
-          ),
-        );
-      }
-      break;
-    }
-    case "consumable":
-      break;
+function monDestinationAllowed(board: Board, mover: MonItem, to: Location): boolean {
+  const item = board.get(to);
+  if (item && itemMon(item)) return false;
+  const square = board.squareAt(to);
+  if (mover.kind === "mon-with-consumable") {
+    return item ? item.kind === "consumable" : regularSquareForMovement(square);
+  }
+  if (mover.kind === "mon-with-mana") {
+    return (
+      item !== undefined ||
+      regularSquareForMovement(square) ||
+      (square.kind === "supermana-base" && mover.mana.kind === "supermana")
+    );
   }
 
+  const { mon } = mover;
+  if (item?.kind === "mana" && mon.kind !== MonKind.Drainer) return false;
+  if (square.kind === "mon-base") {
+    return square.monKind === mon.kind && square.color === mon.color;
+  }
+  if (square.kind === "supermana-base") {
+    return (
+      mon.kind === MonKind.Drainer &&
+      (!item || (item.kind === "mana" && item.mana.kind === "supermana"))
+    );
+  }
+  return true;
+}
+
+function attackOptions(
+  board: Board,
+  mon: Mon,
+  from: Location,
+  specific: Location | undefined,
+  kind:
+    | typeof NextInputKind.BombAttack
+    | typeof NextInputKind.DemonAction
+    | typeof NextInputKind.MysticAction,
+): NextInput[] {
+  const demon = kind === NextInputKind.DemonAction;
+  const bomb = kind === NextInputKind.BombAttack;
+  const guard = bomb ? undefined : board.findAwakeAngel(otherColor(mon.color));
+  const targets = bomb
+    ? bombReachableLocations(from)
+    : demon
+      ? demonReachableLocations(from)
+      : mysticReachableLocations(from);
+  return nextInputsFromLocations(targets, kind, specific, (at) => {
+    const item = board.get(at);
+    const target = item && itemMon(item);
+    if (!target || target.color === mon.color || isMonFainted(target)) return false;
+    if (isLocationGuardedByAngelLocation(guard, at)) return false;
+    if (!demon) return true;
+    const between = locationBetween(from, at);
+    return !board.get(between) && regularSquareForMovement(board.squareAt(between));
+  });
+}
+
+export function generateSecondInputOptions(
+  state: RulesState,
+  from: Location,
+  item: Item,
+  specific: Location | undefined,
+): NextInput[] {
+  const { board, activeColor } = state;
+  if (item.kind === "consumable") return [];
+  if (item.kind === "mana") {
+    if (
+      item.mana.kind !== "regular" ||
+      item.mana.color !== activeColor ||
+      !canPlayerMoveMana(state)
+    )
+      return [];
+    return nextInputsFromLocations(
+      nearbyLocations(from),
+      NextInputKind.ManaMove,
+      specific,
+      (at) => regularManaMoveDestinationAllowed(board, at),
+    );
+  }
+
+  const { mon } = item;
+  if (mon.color !== activeColor || (item.kind === "mon" && isMonFainted(mon)))
+    return [];
+  const options = canPlayerMoveMon(state)
+    ? nextInputsFromLocations(
+        nearbyLocations(from),
+        NextInputKind.MonMove,
+        specific,
+        (at) => monDestinationAllowed(board, item, at),
+      )
+    : [];
+  if (specific && options.length) return options;
+  if (item.kind === "mon-with-consumable" && item.consumable === Consumable.Bomb) {
+    options.push(
+      ...attackOptions(board, mon, from, specific, NextInputKind.BombAttack),
+    );
+  }
+  if (
+    item.kind !== "mon" ||
+    !canPlayerUseAction(state) ||
+    board.squareAt(from).kind === "mon-base"
+  ) {
+    return options;
+  }
+  switch (mon.kind) {
+    case MonKind.Mystic:
+      options.push(
+        ...attackOptions(board, mon, from, specific, NextInputKind.MysticAction),
+      );
+      break;
+    case MonKind.Demon:
+      options.push(
+        ...attackOptions(board, mon, from, specific, NextInputKind.DemonAction),
+      );
+      break;
+    case MonKind.Spirit:
+      options.push(
+        ...nextInputsFromLocations(
+          spiritReachableLocations(from),
+          NextInputKind.SpiritTargetCapture,
+          specific,
+          (at) => {
+            const target = board.get(at);
+            return target !== undefined && isSpiritTargetAllowed(target);
+          },
+        ),
+      );
+      break;
+  }
   return options;
 }

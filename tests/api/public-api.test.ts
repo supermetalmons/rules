@@ -21,6 +21,57 @@ import {
 } from "../../src/entrypoints/mons-rules.js";
 
 describe("public API", () => {
+  it("offers legal mana when the last Spirit target has no landing", () => {
+    const game = new Game({ variant: GameVariant.OuterEdgeManaRows });
+    const line = [
+      "l10,6;l9,6",
+      "l9,6;l8,6",
+      "l8,6;l7,6",
+      "l7,6;l6,6",
+      "l6,6;l5,6",
+      "l0,4;l1,5",
+      "l0,5;l1,6",
+      "l0,7;l1,7",
+      "l0,3;l1,2",
+      "l1,2;l2,1",
+      "l4,0;l3,0",
+      "l5,6;l4,6",
+      "l4,6;l3,6",
+      "l3,6;l4,6",
+      "l4,6;l3,6",
+      "l3,6;l2,6",
+    ];
+    for (const move of line) expect(game.playFen(move).kind, move).toBe("complete");
+    const fen = game.toFen();
+    const history = game.trackingEntries;
+    const starts = game.preview([]);
+    expect(starts).toEqual({
+      kind: "awaiting-start",
+      inputFen: "",
+      positions: [
+        { row: 5, column: 9 },
+        { row: 6, column: 0 },
+        { row: 6, column: 1 },
+        { row: 6, column: 9 },
+        { row: 6, column: 10 },
+      ],
+    });
+    expect(RulesGame.fromFen(fen)?.preview([])).toEqual(starts);
+    expect(game.playFen("l2,6;l0,6").kind).toBe("invalid");
+    for (const mode of ["fast", "normal", "pro"] as const) {
+      const suggestion = game.suggestMove(mode);
+      if (!suggestion) throw new Error(`No ${mode} suggestion`);
+      const { inputFen, inputs, events } = suggestion;
+      expect(inputFen).toBe("l5,9;l4,8");
+      expect(game.preview(inputs)).toEqual({ kind: "complete", inputFen, events });
+      expect(Game.fromFen(fen)?.playFen(inputFen)).toEqual(game.preview(inputs));
+      expect(game.toFen()).toBe(fen);
+      expect(game.trackingEntries).toEqual(history);
+    }
+    expect(game.playFen("l6,1;l7,2").kind).toBe("complete");
+    expect(game.activeColor).toBe(Color.Black);
+  });
+
   it("exports only the TypeScript-native runtime surface", () => {
     expect(Object.keys(api).sort()).toEqual([
       "Color",

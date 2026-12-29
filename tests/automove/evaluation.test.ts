@@ -522,11 +522,7 @@ describe("fast position evaluation", () => {
     );
 
     expect(
-      game.processInput(
-        [locationInput(manaFrom), locationInput(carrierAt)],
-        false,
-        false,
-      ).kind,
+      game.processInput([locationInput(manaFrom), locationInput(carrierAt)]).kind,
     ).toBe("events");
     expect(game.activeColor).toBe(Color.Black);
 
@@ -545,8 +541,7 @@ describe("fast position evaluation", () => {
     ).toBe(-13);
 
     expect(
-      game.processInput([locationInput(carrierAt), locationInput(pool)], false, false)
-        .kind,
+      game.processInput([locationInput(carrierAt), locationInput(pool)]).kind,
     ).toBe("events");
     expect(game.blackScore).toBe(5);
   });
@@ -564,16 +559,12 @@ describe("fast position evaluation", () => {
     ]);
 
     expect(
-      game.processInput(
-        [
-          locationInput(spiritAt),
-          locationInput(consumableAt),
-          locationInput(carrierAt),
-          { kind: "modifier", modifier: Modifier.SelectBomb },
-        ],
-        false,
-        false,
-      ).kind,
+      game.processInput([
+        locationInput(spiritAt),
+        locationInput(consumableAt),
+        locationInput(carrierAt),
+        { kind: "modifier", modifier: Modifier.SelectBomb },
+      ]).kind,
     ).toBe("events");
 
     const position = new FastPosition();
@@ -593,11 +584,7 @@ describe("fast position evaluation", () => {
     ).toBe(-2);
 
     expect(
-      game.processInput(
-        [locationInput(carrierAt), locationInput(targetAt)],
-        false,
-        false,
-      ).kind,
+      game.processInput([locationInput(carrierAt), locationInput(targetAt)]).kind,
     ).toBe("events");
   });
 

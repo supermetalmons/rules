@@ -330,7 +330,7 @@ describe("fast packed-state compatibility", () => {
       if (move === undefined) continue;
 
       const canonical = game.fork();
-      const output = canonical.processInput(inputs, false, false);
+      const output = canonical.processInput(inputs);
       expect(output.kind, consumable).toBe("events");
       if (output.kind !== "events") continue;
       expect(
@@ -375,11 +375,9 @@ describe("fast packed-state compatibility", () => {
     expect(moves.has(inputArrayFen(formerInputs))).toBe(false);
     if (move === undefined) return;
 
-    expect(game.fork().processInput(formerInputs, false, false).kind).toBe(
-      "invalid-input",
-    );
+    expect(game.fork().processInput(formerInputs).kind).toBe("invalid-input");
     const canonical = game.fork();
-    const output = canonical.processInput(inputs, false, false);
+    const output = canonical.processInput(inputs);
     expect(output.kind).toBe("events");
     if (output.kind !== "events") return;
     expect(output.events.slice(0, 4).map((event) => event.kind)).toEqual([
@@ -430,9 +428,7 @@ describe("fast packed-state compatibility", () => {
         const inputs = moveInputs(from, attack.to);
         const label = `${attack.name} ${consumable}`;
 
-        expect(game.fork().processInput(inputs, false, false).kind, label).toBe(
-          "invalid-input",
-        );
+        expect(game.fork().processInput(inputs).kind, label).toBe("invalid-input");
         expect(generatedMoves(game).has(inputArrayFen(inputs)), label).toBe(false);
       }
     }
@@ -450,9 +446,7 @@ describe("fast packed-state compatibility", () => {
       const inputs = moveInputs(from, attack.to);
 
       expect(generatedMoves(game).has(inputArrayFen(inputs)), attack.name).toBe(true);
-      expect(game.fork().processInput(inputs, false, false).kind, attack.name).toBe(
-        "events",
-      );
+      expect(game.fork().processInput(inputs).kind, attack.name).toBe("events");
     }
   });
 
@@ -497,7 +491,7 @@ describe("fast packed-state compatibility", () => {
     );
 
     const canonical = game.fork();
-    expect(canonical.processInput(inputs, false, false).kind).toBe("events");
+    expect(canonical.processInput(inputs).kind).toBe("events");
     expect(fastPositionSnapshot(position)).toEqual(
       fastPositionSnapshot(loadedPosition(canonical, 1)),
     );
@@ -520,7 +514,7 @@ describe("fast packed-state compatibility", () => {
     const position = loadedPosition(game, 1);
     expectRepresentable(position, move);
     const canonical = game.fork();
-    expect(canonical.processInput(inputs, false, false).kind).toBe("events");
+    expect(canonical.processInput(inputs).kind).toBe("events");
     expect(fastPositionSnapshot(position)).toEqual(
       fastPositionSnapshot(loadedPosition(canonical, 1)),
     );

@@ -415,8 +415,6 @@ describe("complete-turn planning", () => {
     expect(checks).toBe(2);
     expect(result.nodes).toBe(4096);
     expect(result.supported).toBe(true);
-    expect(game.fork().processInput(moveToInputs(result.move), false, false).kind).toBe(
-      "events",
-    );
+    expect(game.fork().processInput(moveToInputs(result.move)).kind).toBe("events");
   });
 });

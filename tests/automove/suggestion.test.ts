@@ -9,7 +9,7 @@ import {
 } from "../../src/automove/evaluation-weights.js";
 import { FastSearcher } from "../../src/automove/search.js";
 import {
-  deterministicLegalFallbackInputs,
+  deterministicLegalFallback,
   suggestMove,
 } from "../../src/automove/suggestion.js";
 import { ALL_GAME_VARIANTS, GameVariant } from "../../src/engine/board/config.js";
@@ -20,6 +20,11 @@ import { MAX_INPUTS_PER_MOVE } from "../../src/engine/model/domain.js";
 const BOMB_DEMON_FEN =
   "0 0 b 0 1 5 0 0 2 y0xn10/n11/n02S0xn08/n11/n11/n02A0xE0xn01d0Bn05/n11/n11/n11/n11/n11";
 
+function suggestionFen(suggestion: ReturnType<typeof suggestMove>): string {
+  if (!suggestion) throw new Error("Expected a legal suggestion");
+  return inputArrayFen(suggestion.inputs);
+}
+
 function expectLegalSourcePure(
   game: MonsGame,
   preference: "fast" | "normal" | "pro",
@@ -29,19 +34,20 @@ function expectLegalSourcePure(
   const sourceTracking = [...game.verboseTrackingEntities];
   const suggestion = suggestMove(game, preference, () => 0);
 
-  expect(suggestion.output.kind, preference).toBe("events");
-  const inputs = parseInputArrayFen(suggestion.inputFen);
+  if (!suggestion) throw new Error(`Expected a ${preference} suggestion`);
+  const inputs = parseInputArrayFen(inputArrayFen(suggestion.inputs));
   expect(inputs, preference).toBeDefined();
   expect(inputs?.length, preference).toBeLessThanOrEqual(MAX_INPUTS_PER_MOVE);
   if (inputs !== undefined) {
-    expect(game.fork().processInput(inputs, false, false), preference).toEqual(
-      suggestion.output,
-    );
+    expect(game.fork().processInput(inputs), preference).toEqual({
+      kind: "events",
+      events: suggestion.events,
+    });
   }
   expect(game.fen(), preference).toBe(sourceFen);
   expect(game.takebackFens, preference).toEqual(sourceHistory);
   expect(game.verboseTrackingEntities, preference).toEqual(sourceTracking);
-  return suggestion.inputFen;
+  return inputArrayFen(suggestion.inputs);
 }
 
 function playLine(game: MonsGame, moves: readonly string[]): MonsGame {
@@ -49,7 +55,7 @@ function playLine(game: MonsGame, moves: readonly string[]): MonsGame {
   for (const move of moves) {
     const inputs = parseInputArrayFen(move);
     if (!inputs) throw new Error(`unexpected move ${move}`);
-    expect(replay.processInput(inputs, false, false).kind, move).toBe("events");
+    expect(replay.processInput(inputs).kind, move).toBe("events");
   }
   return replay;
 }
@@ -300,7 +306,7 @@ describe("packed automove suggestion", () => {
         const inputs = parseInputArrayFen(move);
         if (!inputs) throw new Error("carrier move must parse");
         if (ply === 6) expect(move, mode).toBe("l9,9;l10,10");
-        expect(game.processInput(inputs, false, false).kind, mode).toBe("events");
+        expect(game.processInput(inputs).kind, mode).toBe("events");
       }
       expect(game.winnerColor(), mode).toBe("black");
     }
@@ -349,7 +355,7 @@ describe("packed automove suggestion", () => {
           expect(game.activeColor).toBe("white");
           const inputs = parseInputArrayFen(expectLegalSourcePure(game, mode));
           if (inputs === undefined) throw new Error("Spirit move must parse");
-          expect(game.processInput(inputs, false, false).kind).toBe("events");
+          expect(game.processInput(inputs).kind).toBe("events");
         }
         expect(game.winnerColor()).toBe("white");
       }
@@ -409,13 +415,39 @@ describe("packed automove suggestion", () => {
     }
   }, 60_000);
 
+  it("tries mana after every apparent carrier step fails, even before movement is spent", () => {
+    const board =
+      "n11/n01xxMn09/n11/n11/n04xxBxxBxxBn04/n04xxBA0MxxBn04/n04xxBxxBxxBn04/n11/n11/n11/n11";
+    const fen = `0 0 w 0 0 0 0 0 3 ${board}`;
+    const game = MonsGame.fromFen(fen, true);
+    if (!game) throw new Error("blocked carrier position must parse");
+    expect(suggestionFen(deterministicLegalFallback(game))).toBe("l1,1;l0,0");
+    const noMana = MonsGame.fromFen(fen.replace("n01xxMn09", "n11"));
+    if (!noMana) throw new Error("empty mana position must parse");
+    expect(deterministicLegalFallback(noMana)).toBeUndefined();
+    expect(suggestMove(noMana, "fast", () => 0)).toBeUndefined();
+    expect(game.fen()).toBe(fen);
+  });
+
+  it("keeps mon steps ahead of optional mana but considers both with a spare potion action", () => {
+    const board = "n11/n01xxMn09/n11/n11/n06a0xn04/n11/n06S0xn04/n11/n11/n11/n11";
+    for (const [steps, expected] of [
+      [4, "l6,6;l4,6;l3,5"],
+      [5, "l1,1;l0,0"],
+    ] as const) {
+      const game = MonsGame.fromFen(`0 0 w 1 0 ${steps} 1 0 3 ${board}`);
+      if (!game) throw new Error("potion position must parse");
+      expect(suggestionFen(deterministicLegalFallback(game))).toBe(expected);
+    }
+  });
+
   it("uses the deterministic fallback on timeout", () => {
     let reads = 0;
     const game = new MonsGame(false, GameVariant.Classic);
     const suggestion = suggestMove(game, "normal", () => (reads++ === 0 ? 0 : 1_000));
 
-    expect(suggestion.inputFen).toBe("l10,3;l9,2");
-    expect(suggestion.output.kind).toBe("events");
+    expect(suggestionFen(suggestion)).toBe("l10,3;l9,2");
+    expect(suggestion?.events.length).toBeGreaterThan(0);
     expect(game.fen()).toBe(new MonsGame(false, GameVariant.Classic).fen());
   });
 
@@ -452,10 +484,12 @@ describe("packed automove suggestion", () => {
       for (const preference of ["fast", "normal", "pro"] as const) {
         now = 0;
         const game = new MonsGame(true, GameVariant.Classic);
-        const fallback = inputArrayFen(deterministicLegalFallbackInputs(game));
+        const fallback = suggestionFen(deterministicLegalFallback(game));
         const suggestion = suggestMove(game, preference, () => now);
-        expect(suggestion.inputFen).toBe(partialInputFens[partialInputFens.length - 1]);
-        expect(suggestion.inputFen).not.toBe(fallback);
+        expect(suggestionFen(suggestion)).toBe(
+          partialInputFens[partialInputFens.length - 1],
+        );
+        expect(suggestionFen(suggestion)).not.toBe(fallback);
       }
       expect(searchEntries).toBe(3);
       expect(partialInputFens.every((inputFen) => inputFen.length > 0)).toBe(true);
@@ -476,7 +510,9 @@ describe("packed automove suggestion", () => {
       expect(result?.type).toBe("return");
       if (result?.type !== "return") return;
       expect(result.value.supported).toBe(true);
-      expect(suggestion.inputFen).toBe(inputArrayFen(moveToInputs(result.value.move)));
+      expect(suggestionFen(suggestion)).toBe(
+        inputArrayFen(moveToInputs(result.value.move)),
+      );
     } finally {
       search.mockRestore();
     }
@@ -488,8 +524,8 @@ describe("packed automove suggestion", () => {
     });
     try {
       const game = new MonsGame(true, GameVariant.Classic);
-      const expected = inputArrayFen(deterministicLegalFallbackInputs(game));
-      expect(suggestMove(game, "fast", () => 0).inputFen).toBe(expected);
+      const expected = suggestionFen(deterministicLegalFallback(game));
+      expect(suggestionFen(suggestMove(game, "fast", () => 0))).toBe(expected);
     } finally {
       search.mockRestore();
     }
@@ -505,7 +541,7 @@ describe("packed automove suggestion", () => {
     ["fast", "Int32Array", 3 * 16_384],
   ] as const)("falls back when %s cannot allocate %s(%i)", (mode, type, capacity) => {
     const game = new MonsGame(true, GameVariant.Classic);
-    const expected = inputArrayFen(deterministicLegalFallbackInputs(game));
+    const expected = suggestionFen(deterministicLegalFallback(game));
     let failedAllocations = 0;
     const failingArray = new Proxy(globalThis[type], {
       construct(target, args) {
@@ -519,7 +555,7 @@ describe("packed automove suggestion", () => {
     vi.stubGlobal("WeakRef", undefined);
     vi.stubGlobal(type, failingArray);
     try {
-      expect(suggestMove(game, mode, () => 0).inputFen).toBe(expected);
+      expect(suggestionFen(suggestMove(game, mode, () => 0))).toBe(expected);
       expect(failedAllocations).toBe(1);
     } finally {
       vi.unstubAllGlobals();
@@ -549,11 +585,11 @@ describe("packed automove suggestion", () => {
     const opening = parseInputArrayFen("l7,4;l6,4");
     expect(opening).toBeDefined();
     if (opening === undefined) return;
-    expect(game.processInput(opening, false, false).kind).toBe("events");
+    expect(game.processInput(opening).kind).toBe("events");
 
-    const fallback = deterministicLegalFallbackInputs(game);
-    expect(inputArrayFen(fallback)).toBe("l0,3;l0,2");
-    expect(game.fork().processInput(fallback, false, false).kind).toBe("events");
+    const fallback = deterministicLegalFallback(game);
+    expect(suggestionFen(fallback)).toBe("l0,3;l0,2");
+    expect(game.fork().processInput(fallback?.inputs ?? []).kind).toBe("events");
   });
 
   it("rejects non-finite injected clock values", () => {

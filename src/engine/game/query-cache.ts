@@ -2,81 +2,55 @@ import {
   copyEvent,
   copyNextInput,
   copyOutput,
-  type Event,
   type NextInput,
   type Output,
 } from "../model/domain.js";
+import type { SecondStage, ThirdStage } from "./event-compilation.js";
 
-export type InputStageResult = [Event[], NextInput[]] | undefined;
-export const CACHE_MISS = Symbol("cache-miss");
-const CACHED_UNDEFINED = Symbol("cached-undefined");
-type StoredInputStageResult =
-  Exclude<InputStageResult, undefined> | typeof CACHED_UNDEFINED;
-
-const CACHE_CAPACITY = Object.freeze({
-  completionViability: 16_384,
-  secondInputOptions: 4_096,
-  secondStage: 8_192,
-  thirdStage: 8_192,
-});
-
-function copyStageResult(result: InputStageResult): InputStageResult {
-  return result === undefined
-    ? undefined
-    : [result[0].map(copyEvent), result[1].map(copyNextInput)];
-}
-
-function storeStageResult(result: InputStageResult): StoredInputStageResult {
-  return result === undefined
-    ? CACHED_UNDEFINED
-    : [result[0].map(copyEvent), result[1].map(copyNextInput)];
-}
-
-function copyStoredStageResult(result: StoredInputStageResult): InputStageResult {
-  return result === CACHED_UNDEFINED ? undefined : copyStageResult(result);
-}
-
-function setBounded<T>(
-  cache: Map<string, T>,
-  key: string,
-  value: T,
-  capacity: number,
-): void {
-  if (cache.size >= capacity && !cache.has(key)) {
-    cache.clear();
+function copyStage(stage: SecondStage): SecondStage;
+function copyStage(stage: ThirdStage): ThirdStage;
+function copyStage(stage: ThirdStage): ThirdStage {
+  switch (stage.kind) {
+    case "invalid-input":
+    case "ignored-demon-step":
+      return { kind: stage.kind };
+    case "events":
+      return { kind: stage.kind, events: stage.events.map(copyEvent) };
+    case "pending":
+      return {
+        kind: stage.kind,
+        events: stage.events.map(copyEvent),
+        options: stage.options.map(copyNextInput),
+      };
   }
+}
+
+function setBounded<K, T>(cache: Map<K, T>, key: K, value: T, capacity: number): void {
+  if (cache.size >= capacity && !cache.has(key)) cache.clear();
   cache.set(key, value);
 }
 
-/**
- * Per-game cache for pure input-resolution queries.
- *
- * Mutations clear every cache, and copied or simulation games start with an
- * independent cold cache.
- */
 export class RulesQueryCache {
-  #startSuggestions: (Output | undefined)[] | undefined;
+  #start: Output | undefined;
   #completionViability: Map<string, boolean> | undefined;
-  #secondInputOptions: Map<string, readonly NextInput[]> | undefined;
-  #secondStage: Map<string, StoredInputStageResult> | undefined;
-  #thirdStage: Map<string, StoredInputStageResult> | undefined;
+  #secondInputOptions: Map<number, readonly NextInput[]> | undefined;
+  #secondStage: Map<number, SecondStage> | undefined;
+  #thirdStage: Map<number, ThirdStage> | undefined;
 
   public invalidate(): void {
-    this.#startSuggestions = undefined;
+    this.#start = undefined;
     this.#completionViability = undefined;
     this.#secondInputOptions = undefined;
     this.#secondStage = undefined;
     this.#thirdStage = undefined;
   }
 
-  public getStartSuggestion(key: number): Output | undefined {
-    const output = this.#startSuggestions?.[key];
-    return output === undefined ? undefined : copyOutput(output);
+  public getStartSuggestion(): Output | undefined {
+    return this.#start && copyOutput(this.#start);
   }
 
-  public setStartSuggestion(key: number, output: Output): void {
-    (this.#startSuggestions ??= new Array<Output | undefined>(4))[key] =
-      copyOutput(output);
+  public setStartSuggestion(output: Output): void {
+    this.#start = copyOutput(output);
   }
 
   public getCompletionViability(key: string): boolean | undefined {
@@ -84,53 +58,32 @@ export class RulesQueryCache {
   }
 
   public setCompletionViability(key: string, applicable: boolean): void {
-    setBounded(
-      (this.#completionViability ??= new Map<string, boolean>()),
-      key,
-      applicable,
-      CACHE_CAPACITY.completionViability,
-    );
+    setBounded((this.#completionViability ??= new Map()), key, applicable, 16_384);
   }
 
-  public getSecondInputOptions(key: string): NextInput[] | undefined {
-    const options = this.#secondInputOptions?.get(key);
-    return options === undefined ? undefined : options.map(copyNextInput);
+  public getSecondInputOptions(key: number): NextInput[] | undefined {
+    return this.#secondInputOptions?.get(key)?.map(copyNextInput);
   }
 
-  public setSecondInputOptions(key: string, options: readonly NextInput[]): void {
-    setBounded(
-      (this.#secondInputOptions ??= new Map<string, readonly NextInput[]>()),
-      key,
-      options.map(copyNextInput),
-      CACHE_CAPACITY.secondInputOptions,
-    );
+  public setSecondInputOptions(key: number, options: readonly NextInput[]): void {
+    (this.#secondInputOptions ??= new Map()).set(key, options.map(copyNextInput));
   }
 
-  public lookupSecondStage(key: string): InputStageResult | typeof CACHE_MISS {
+  public lookupSecondStage(key: number): SecondStage | undefined {
     const result = this.#secondStage?.get(key);
-    return result === undefined ? CACHE_MISS : copyStoredStageResult(result);
+    return result && copyStage(result);
   }
 
-  public setSecondStage(key: string, result: InputStageResult): void {
-    setBounded(
-      (this.#secondStage ??= new Map<string, StoredInputStageResult>()),
-      key,
-      storeStageResult(result),
-      CACHE_CAPACITY.secondStage,
-    );
+  public setSecondStage(key: number, result: SecondStage): void {
+    setBounded((this.#secondStage ??= new Map()), key, copyStage(result), 8_192);
   }
 
-  public lookupThirdStage(key: string): InputStageResult | typeof CACHE_MISS {
+  public lookupThirdStage(key: number): ThirdStage | undefined {
     const result = this.#thirdStage?.get(key);
-    return result === undefined ? CACHE_MISS : copyStoredStageResult(result);
+    return result && copyStage(result);
   }
 
-  public setThirdStage(key: string, result: InputStageResult): void {
-    setBounded(
-      (this.#thirdStage ??= new Map<string, StoredInputStageResult>()),
-      key,
-      storeStageResult(result),
-      CACHE_CAPACITY.thirdStage,
-    );
+  public setThirdStage(key: number, result: ThirdStage): void {
+    setBounded((this.#thirdStage ??= new Map()), key, copyStage(result), 8_192);
   }
 }

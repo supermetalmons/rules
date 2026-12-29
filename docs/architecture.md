@@ -48,6 +48,13 @@ entry has a budget of 144 KiB.
 
 ## Rules and previews
 
+The game owns one input resolver with a cache scoped to the current board
+and counters. Each validated prefix identifies its next stage. A stage
+either rejects the input, requests another choice with any events already
+compiled, or completes the move. Only a Demon stepping onto a fixed Bomb
+or Potion can explicitly ignore its step and keep the attack. Attack
+aftermath, pickups, mana exchanges and scoring have one compiler each.
+
 Empty and single-input previews use the live engine's read-only queries.
 A takeback preview validates the previous FEN without copying or changing
 history. Multi-input previews apply events on an isolated game so they include
@@ -94,6 +101,13 @@ cache and garbage-collection timing can change a live selection. If no supported
 move is available, allocation fails or the selected move cannot be applied,
 `suggestion` returns the first deterministic complete legal move. Suggestions
 must leave the source game byte-for-byte unchanged.
+
+The packed generator may skip early mana moves. Fallback walks the engine's
+complete choices on a private fork, in row-major order with Potion before
+Bomb. A spare potion action after the mon steps allows both kinds of start
+together. Otherwise it exhausts mon starts before trying remaining legal
+mana moves. A blocked Spirit target cannot hide the only legal move.
+An empty preview also offers mana if no suggested mon start can complete.
 
 ### Tactical search
 

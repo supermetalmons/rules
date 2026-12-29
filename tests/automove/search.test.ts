@@ -107,7 +107,7 @@ describe("packed automove search", () => {
         WIN_VALUE * 2,
       );
       expect(
-        game.fork().processInput(moveToInputs(outcome.move), false, false).kind,
+        game.fork().processInput(moveToInputs(outcome.move)).kind,
         preference,
       ).toBe("events");
     }
@@ -127,9 +127,7 @@ describe("packed automove search", () => {
     expect(checks).toBe(3);
     expect(outcome.nodes).toBe(3 * 2_048);
     expect(outcome.move).not.toBe(0);
-    expect(
-      game.fork().processInput(moveToInputs(outcome.move), false, false).kind,
-    ).toBe("events");
+    expect(game.fork().processInput(moveToInputs(outcome.move)).kind).toBe("events");
   });
 
   it("reuses prepared children across PVS and LMR re-searches", () => {
@@ -262,9 +260,7 @@ describe("packed automove search", () => {
       supported: true,
     });
     expect(inputArrayFen(moveToInputs(outcome.move))).toBe("l8,5;l7,4");
-    expect(
-      game.fork().processInput(moveToInputs(outcome.move), false, false).kind,
-    ).toBe("events");
+    expect(game.fork().processInput(moveToInputs(outcome.move)).kind).toBe("events");
   }, 15_000);
 
   it("keeps bomb-fainted Demon replies representable in the tactical search", () => {
@@ -280,9 +276,7 @@ describe("packed automove search", () => {
     expect(outcome.move).not.toBe(0);
     expect(outcome.depth).toBeGreaterThan(0);
     expect(inputArrayFen(moveToInputs(outcome.move))).toBe("l0,0;l2,2");
-    expect(
-      game.fork().processInput(moveToInputs(outcome.move), false, false).kind,
-    ).toBe("events");
+    expect(game.fork().processInput(moveToInputs(outcome.move)).kind).toBe("events");
   }, 15_000);
 
   it("normalizes limits without changing frozen profiles", () => {

@@ -519,31 +519,7 @@ export function itemConsumable(item: Item): Consumable | undefined {
   }
 }
 
-/** Stable value key for maps and caches; never use object identity for engine values. */
-function monKey(mon: Mon): string {
-  return `${mon.kind}:${mon.color}:${mon.cooldown}`;
-}
-
-function manaKey(mana: Mana): string {
-  return mana.kind === "supermana" ? "s" : `r:${mana.color}`;
-}
-
-export function itemKey(item: Item): string {
-  switch (item.kind) {
-    case "mon":
-      return `m:${monKey(item.mon)}`;
-    case "mana":
-      return `a:${manaKey(item.mana)}`;
-    case "mon-with-mana":
-      return `mm:${monKey(item.mon)}:${manaKey(item.mana)}`;
-    case "mon-with-consumable":
-      return `mc:${monKey(item.mon)}:${item.consumable}`;
-    case "consumable":
-      return `c:${item.consumable}`;
-  }
-}
-
-export function inputKey(input: Input): string {
+function inputKey(input: Input): string {
   switch (input.kind) {
     case "takeback":
       return "t";

@@ -137,17 +137,14 @@ export class Game {
     inputFen: string,
   ): InputResolution {
     if (inputs.length <= 1) {
-      return fromEngineOutput(this.#engine.processInput(inputs, true, false), inputFen);
+      return fromEngineOutput(this.#engine.processInput(inputs, "inspect"), inputFen);
     }
     const simulation = this.#engine.fork();
-    return fromEngineOutput(simulation.processInput(inputs, false, false), inputFen);
+    return fromEngineOutput(simulation.processInput(inputs), inputFen);
   }
 
   #playEngineInputs(inputs: readonly EngineInput[], inputFen: string): PlayResult {
-    const result = fromEngineOutput(
-      this.#engine.processInput(inputs, false, false),
-      inputFen,
-    );
+    const result = fromEngineOutput(this.#engine.processInput(inputs), inputFen);
     return result.kind === "complete" ? result : { kind: "invalid", inputFen };
   }
 

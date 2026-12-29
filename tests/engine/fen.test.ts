@@ -151,7 +151,7 @@ describe("strict FEN codecs", () => {
     expect(whiteManaMove).toBeDefined();
     if (game === undefined || whiteManaMove === undefined) return;
 
-    const completed = game.processInput(whiteManaMove, false, false);
+    const completed = game.processInput(whiteManaMove);
     expect(completed.kind).toBe("events");
     expect(game.turnNumber).toBe(Number.MAX_SAFE_INTEGER);
     expect(MonsGame.fromFen(game.fen(), false)?.fen()).toBe(game.fen());
@@ -160,15 +160,15 @@ describe("strict FEN codecs", () => {
     const blackManaMove = parseInputArrayFen("l3,4;l4,4");
     expect(blackManaMove).toBeDefined();
     if (blackManaMove === undefined) return;
-    expect(game.processInput(blackManaMove.slice(0, 1), true, false)).toEqual({
+    expect(game.processInput(blackManaMove.slice(0, 1), "inspect")).toEqual({
       kind: "invalid-input",
     });
-    const starts = game.processInput([], true, false);
+    const starts = game.processInput([], "inspect");
     expect(starts.kind).toBe("locations-to-start-from");
     if (starts.kind === "locations-to-start-from") {
       expect(starts.locations).not.toContainEqual({ i: 3, j: 4 });
     }
-    expect(game.processInput(blackManaMove, false, false)).toEqual({
+    expect(game.processInput(blackManaMove)).toEqual({
       kind: "invalid-input",
     });
     expect(game.fen()).toBe(beforeOverflow);

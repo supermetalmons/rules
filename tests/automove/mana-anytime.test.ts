@@ -62,7 +62,7 @@ describe("winning mana moves before the mandatory mon moves are spent", () => {
       expect(applied.whiteScore).toBe(TARGET_SCORE);
 
       const clone = game.fork();
-      expect(clone.processInput(moveToInputs(move), false, false).kind).toBe("events");
+      expect(clone.processInput(moveToInputs(move)).kind).toBe("events");
       expect(clone.winnerColor()).toBe(Color.White);
     }
   });

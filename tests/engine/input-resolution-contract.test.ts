@@ -46,7 +46,7 @@ describe("MonsGame input-resolution contract", () => {
     ]);
 
     expect(
-      game.processInput([{ kind: "location", location: start }], true, false),
+      game.processInput([{ kind: "location", location: start }], "inspect"),
     ).toEqual({
       kind: "next-input-options",
       nextInputs: [
@@ -86,7 +86,7 @@ describe("MonsGame input-resolution contract", () => {
       { kind: "location", location: destination },
     ] as const satisfies readonly Input[];
 
-    expect(game.processInput(pair, true, false)).toEqual({
+    expect(game.processInput(pair, "inspect")).toEqual({
       kind: "next-input-options",
       nextInputs: [
         locationOption(4, 4, NextInputKind.DemonAdditionalStep),
@@ -99,7 +99,7 @@ describe("MonsGame input-resolution contract", () => {
         locationOption(6, 6, NextInputKind.DemonAdditionalStep),
       ],
     });
-    expect(game.processInput(chain, true, false)).toEqual({
+    expect(game.processInput(chain, "inspect")).toEqual({
       kind: "next-input-options",
       nextInputs: [
         {
@@ -117,8 +117,7 @@ describe("MonsGame input-resolution contract", () => {
     expect(
       game.processInput(
         [...chain, { kind: "modifier", modifier: Modifier.SelectPotion }],
-        true,
-        false,
+        "inspect",
       ),
     ).toEqual({
       kind: "events",
@@ -161,7 +160,7 @@ describe("MonsGame input-resolution contract", () => {
       { kind: "location", location: target },
     ] as const satisfies readonly Input[];
 
-    expect(game.processInput(pair, true, false)).toEqual({
+    expect(game.processInput(pair, "inspect")).toEqual({
       kind: "next-input-options",
       nextInputs: [
         locationOption(2, 2, NextInputKind.SpiritTargetMove),
@@ -177,8 +176,7 @@ describe("MonsGame input-resolution contract", () => {
     expect(
       game.processInput(
         [...pair, { kind: "location", location: destination }],
-        true,
-        false,
+        "inspect",
       ),
     ).toEqual({
       kind: "events",
@@ -208,7 +206,7 @@ describe("MonsGame input-resolution contract", () => {
       { kind: "location", location: location(9, 2) },
     ] as const satisfies readonly Input[];
 
-    expect(game.processInput(completeMove, true, false).kind).toBe("events");
+    expect(game.processInput(completeMove, "inspect").kind).toBe("events");
     const before = {
       fen: game.fen(),
       takebackFens: game.takebackFens,
@@ -217,11 +215,10 @@ describe("MonsGame input-resolution contract", () => {
     };
 
     expect(
-      game.processInput(
-        [...completeMove, { kind: "location", location: location(0, 0) }],
-        false,
-        false,
-      ),
+      game.processInput([
+        ...completeMove,
+        { kind: "location", location: location(0, 0) },
+      ]),
     ).toEqual({ kind: "invalid-input" });
     expect({
       fen: game.fen(),

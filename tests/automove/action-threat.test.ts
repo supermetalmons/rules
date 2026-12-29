@@ -130,9 +130,7 @@ function threatValue(game: MonsGame): number {
 }
 
 function spendAction(fixture: AttackFixture): void {
-  expect(fixture.game.processInput(fixture.spendActionInputs, false, false).kind).toBe(
-    "events",
-  );
+  expect(fixture.game.processInput(fixture.spendActionInputs).kind).toBe("events");
   expect(fixture.game.actionsUsedCount).toBe(1);
 }
 
@@ -149,7 +147,7 @@ function expectAttackAllowed(fixture: AttackFixture, allowed: boolean): void {
   );
   expect(generated).toBe(allowed);
   const before = fixture.game.fen();
-  expect(fixture.game.processInput(fixture.inputs, false, false).kind).toBe(
+  expect(fixture.game.processInput(fixture.inputs).kind).toBe(
     allowed ? "events" : "invalid-input",
   );
   if (!allowed) expect(fixture.game.fen()).toBe(before);

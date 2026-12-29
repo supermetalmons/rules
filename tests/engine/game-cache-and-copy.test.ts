@@ -33,11 +33,9 @@ import {
   locationIndex,
   type Location,
 } from "../../src/engine/board/geometry.js";
-import {
-  CACHE_MISS,
-  RulesQueryCache,
-  type InputStageResult,
-} from "../../src/engine/game/query-cache.js";
+import { RulesQueryCache } from "../../src/engine/game/query-cache.js";
+import type { SecondStage } from "../../src/engine/game/event-compilation.js";
+import * as optionsModule from "../../src/engine/game/input-options.js";
 import { gameWith } from "../helpers/game.js";
 
 function withFenState(
@@ -93,10 +91,10 @@ function expectSameQueryResult(
   coldSource: MonsGame,
   input: readonly Input[],
 ): Output {
-  const warmOutput = warm.processInput(input, true, false);
+  const warmOutput = warm.processInput(input, "inspect");
   const cold = coldSource.fork();
   cold.invalidateProcessInputCache();
-  const coldOutput = cold.processInput(input, true, false);
+  const coldOutput = cold.processInput(input, "inspect");
   expect(warmOutput).toEqual(coldOutput);
   expect(warm.fen()).toBe(cold.fen());
   return warmOutput;
@@ -143,15 +141,17 @@ function boardCacheSnapshot(board: MutableBoard): {
 }
 
 describe("RulesQueryCache structural copies", () => {
-  it("distinguishes stage misses from cached undefined results", () => {
+  it("distinguishes misses from invalid inputs and ignored Demon steps", () => {
     const cache = new RulesQueryCache();
-
-    expect(cache.lookupSecondStage("second")).toBe(CACHE_MISS);
-    expect(cache.lookupThirdStage("third")).toBe(CACHE_MISS);
-    cache.setSecondStage("second", undefined);
-    cache.setThirdStage("third", undefined);
-    expect(cache.lookupSecondStage("second")).toBeUndefined();
-    expect(cache.lookupThirdStage("third")).toBeUndefined();
+    expect(cache.lookupSecondStage(42)).toBeUndefined();
+    expect(cache.lookupThirdStage(42)).toBeUndefined();
+    cache.setSecondStage(42, { kind: "invalid-input" });
+    cache.setThirdStage(42, { kind: "ignored-demon-step" });
+    expect(cache.lookupSecondStage(42)).toEqual({ kind: "invalid-input" });
+    expect(cache.lookupThirdStage(42)).toEqual({ kind: "ignored-demon-step" });
+    cache.invalidate();
+    expect(cache.lookupSecondStage(42)).toBeUndefined();
+    expect(cache.lookupThirdStage(42)).toBeUndefined();
   });
 
   it("detaches start suggestions on insertion and lookup", () => {
@@ -166,11 +166,11 @@ describe("RulesQueryCache structural copies", () => {
       locations: [{ i: 4, j: 3 }],
     };
 
-    cache.setStartSuggestion(0, original);
+    cache.setStartSuggestion(original);
     originalLocation.i = 99;
     expect(Reflect.set(original, "locations", [])).toBe(true);
 
-    const firstHit = cache.getStartSuggestion(0);
+    const firstHit = cache.getStartSuggestion();
     expect(firstHit).toEqual(expected);
     if (firstHit?.kind !== "locations-to-start-from") {
       throw new Error("start suggestion must contain locations");
@@ -182,7 +182,7 @@ describe("RulesQueryCache structural copies", () => {
     expect(Reflect.set(firstLocation, "j", 99)).toBe(true);
     expect(Reflect.set(firstHit, "locations", [])).toBe(true);
 
-    expect(cache.getStartSuggestion(0)).toEqual(expected);
+    expect(cache.getStartSuggestion()).toEqual(expected);
   });
 
   it("detaches second-input options while preserving optional actor shape", () => {
@@ -214,12 +214,12 @@ describe("RulesQueryCache structural copies", () => {
       },
     ];
 
-    cache.setSecondInputOptions("second-options", [withActor, withoutActor]);
+    cache.setSecondInputOptions(12, [withActor, withoutActor]);
     originalLocation.i = 99;
     mutableActorMon.cooldown = 2;
     expect(Reflect.set(withActor, "input", { kind: "takeback" })).toBe(true);
 
-    const firstHit = cache.getSecondInputOptions("second-options");
+    const firstHit = cache.getSecondInputOptions(12);
     expect(firstHit).toEqual(expected);
     if (firstHit === undefined) {
       throw new Error("second-input cache must contain options");
@@ -239,7 +239,7 @@ describe("RulesQueryCache structural copies", () => {
     expect(Reflect.set(firstOption, "input", { kind: "takeback" })).toBe(true);
     firstHit.length = 0;
 
-    expect(cache.getSecondInputOptions("second-options")).toEqual(expected);
+    expect(cache.getSecondInputOptions(12)).toEqual(expected);
   });
 
   it("detaches second- and third-stage events and options in both directions", () => {
@@ -258,12 +258,14 @@ describe("RulesQueryCache structural copies", () => {
       kind: NextInputKind.ManaMove,
       input: { kind: "location", location: originalOptionLocation },
     };
-    const originalResult: Exclude<InputStageResult, undefined> = [
-      [originalEvent],
-      [originalOption],
-    ];
-    const expected: Exclude<InputStageResult, undefined> = [
-      [
+    const originalResult: SecondStage = {
+      kind: "pending",
+      events: [originalEvent],
+      options: [originalOption],
+    };
+    const expected: SecondStage = {
+      kind: "pending",
+      events: [
         {
           kind: "mana-move",
           mana: regularMana(Color.White),
@@ -271,16 +273,16 @@ describe("RulesQueryCache structural copies", () => {
           to: { i: 5, j: 4 },
         },
       ],
-      [
+      options: [
         {
           kind: NextInputKind.ManaMove,
           input: { kind: "location", location: { i: 6, j: 4 } },
         },
       ],
-    ];
+    };
 
-    cache.setSecondStage("second-stage", originalResult);
-    cache.setThirdStage("third-stage", originalResult);
+    cache.setSecondStage(25, originalResult);
+    cache.setThirdStage(81, originalResult);
     originalFrom.i = 99;
     originalOptionLocation.i = 99;
     expect(Reflect.set(mutableMana, "color", Color.Black)).toBe(true);
@@ -288,18 +290,17 @@ describe("RulesQueryCache structural copies", () => {
     expect(Reflect.set(originalOption, "input", { kind: "takeback" })).toBe(true);
 
     const lookups = [
-      (): InputStageResult | typeof CACHE_MISS =>
-        cache.lookupSecondStage("second-stage"),
-      (): InputStageResult | typeof CACHE_MISS => cache.lookupThirdStage("third-stage"),
+      () => cache.lookupSecondStage(25),
+      () => cache.lookupThirdStage(81),
     ];
     for (const lookup of lookups) {
       const firstHit = lookup();
       expect(firstHit).toEqual(expected);
-      if (firstHit === CACHE_MISS || firstHit === undefined) {
+      if (firstHit?.kind !== "pending") {
         throw new Error("cached stage must be present");
       }
-      const event = firstHit[0][0];
-      const option = firstHit[1][0];
+      const event = firstHit.events[0];
+      const option = firstHit.options[0];
       if (event?.kind !== "mana-move" || option?.input.kind !== "location") {
         throw new Error("cached stage must contain the expected values");
       }
@@ -311,11 +312,6 @@ describe("RulesQueryCache structural copies", () => {
 
       expect(lookup()).toEqual(expected);
     }
-
-    cache.setSecondStage("undefined-second", undefined);
-    cache.setThirdStage("undefined-third", undefined);
-    expect(cache.lookupSecondStage("undefined-second")).toBeUndefined();
-    expect(cache.lookupThirdStage("undefined-third")).toBeUndefined();
   });
 });
 
@@ -335,13 +331,13 @@ describe("MonsGame staged-input caches", () => {
       expectedAction,
     ];
 
-    expect(game.processInput(prefix, true, true)).toEqual({
+    expect(game.processInput(prefix, "hint")).toEqual({
       kind: "next-input-options",
       nextInputs: expectedLimited,
     });
 
     const full = mutableNextInputs(
-      game.processInput(prefix, true, false),
+      game.processInput(prefix, "inspect"),
       "full second-input query",
     );
     expect(full.length).toBeGreaterThan(expectedLimited.length);
@@ -353,10 +349,10 @@ describe("MonsGame staged-input caches", () => {
   it("reuses the complete ordered second-input set for target validation", () => {
     const game = new MonsGame(false, GameVariant.Classic);
     const start = { kind: "location", location: location(10, 3) } as const;
-    const nextInputs = vi.spyOn(game, "nextInputsFromLocations");
+    const nextInputs = vi.spyOn(optionsModule, "generateSecondInputOptions");
     const angelQueries = vi.spyOn(game.board, "findAwakeAngel");
 
-    const options = game.processInput([start], true, false);
+    const options = game.processInput([start], "inspect");
     expect(options.kind).toBe("next-input-options");
     if (options.kind !== "next-input-options") return;
     const target = options.nextInputs[0]?.input;
@@ -364,8 +360,10 @@ describe("MonsGame staged-input caches", () => {
     if (target?.kind !== "location") return;
     const generationCalls = nextInputs.mock.calls.length;
 
-    expect(game.processInput([start, target], true, false).kind).toBe("events");
+    expect(game.processInput([start, target], "inspect").kind).toBe("events");
+    expect(generationCalls).toBeGreaterThan(0);
     expect(nextInputs).toHaveBeenCalledTimes(generationCalls);
+    nextInputs.mockRestore();
     expect(angelQueries).not.toHaveBeenCalled();
   });
 
@@ -389,13 +387,13 @@ describe("MonsGame staged-input caches", () => {
     const cold = game.fork();
     cold.invalidateProcessInputCache();
 
-    warm.processInput([], true, false);
-    warm.processInput(pair.slice(0, 1), true, false);
-    warm.processInput(pair, true, false);
-    mutableEvents(warm.processInput(chain, true, false), "warmed third-stage query");
+    warm.processInput([], "inspect");
+    warm.processInput(pair.slice(0, 1), "inspect");
+    warm.processInput(pair, "inspect");
+    mutableEvents(warm.processInput(chain, "inspect"), "warmed third-stage query");
 
-    const warmOutput = warm.processInput(chain, false, false);
-    const coldOutput = cold.processInput(chain, false, false);
+    const warmOutput = warm.processInput(chain);
+    const coldOutput = cold.processInput(chain);
 
     expect(warmOutput).toEqual(coldOutput);
     expect(warm.fen()).toBe(cold.fen());
@@ -411,30 +409,30 @@ describe("MonsGame staged-input caches", () => {
   it("returns independent second- and third-stage result arrays", () => {
     const { game, pair, chain } = demonAdditionalStepGame();
     const warm = game.fork();
-    const expectedPair = game.fork().processInput(pair, true, false);
-    const expectedChain = game.fork().processInput(chain, true, false);
+    const expectedPair = game.fork().processInput(pair, "inspect");
+    const expectedChain = game.fork().processInput(chain, "inspect");
 
-    const pairOutput = warm.processInput(pair, true, false);
+    const pairOutput = warm.processInput(pair, "inspect");
     const pairOptions = mutableNextInputs(pairOutput, "second stage");
     pairOptions.length = 0;
-    expect(warm.processInput(pair, true, false)).toEqual(expectedPair);
+    expect(warm.processInput(pair, "inspect")).toEqual(expectedPair);
 
-    const chainOutput = warm.processInput(chain, true, false);
+    const chainOutput = warm.processInput(chain, "inspect");
     const chainEvents = mutableEvents(chainOutput, "third stage");
     chainEvents.length = 0;
-    expect(warm.processInput(chain, true, false)).toEqual(expectedChain);
+    expect(warm.processInput(chain, "inspect")).toEqual(expectedChain);
   });
 
   it("returns an independent third-stage option array", () => {
     const { game, chain } = demonConsumableSelectionGame();
     const warm = game.fork();
-    const expected = game.fork().processInput(chain, true, false);
+    const expected = game.fork().processInput(chain, "inspect");
 
-    const output = warm.processInput(chain, true, false);
+    const output = warm.processInput(chain, "inspect");
     const options = mutableNextInputs(output, "third-stage consumable");
     options.length = 0;
 
-    expect(warm.processInput(chain, true, false)).toEqual(expected);
+    expect(warm.processInput(chain, "inspect")).toEqual(expected);
   });
 
   it("does not advertise a consumable choice that would overflow potions", () => {
@@ -443,7 +441,7 @@ describe("MonsGame staged-input caches", () => {
       whitePotionsCount: Number.MAX_SAFE_INTEGER,
     });
 
-    const output = game.processInput(scenario.chain, true, false);
+    const output = game.processInput(scenario.chain, "inspect");
     expect(output.kind).toBe("next-input-options");
     if (output.kind !== "next-input-options") return;
     expect(output.nextInputs.map((option) => option.input)).toEqual([
@@ -452,11 +450,10 @@ describe("MonsGame staged-input caches", () => {
 
     const before = game.fen();
     expect(
-      game.processInput(
-        [...scenario.chain, { kind: "modifier", modifier: Modifier.SelectPotion }],
-        false,
-        false,
-      ),
+      game.processInput([
+        ...scenario.chain,
+        { kind: "modifier", modifier: Modifier.SelectPotion },
+      ]),
     ).toEqual({ kind: "invalid-input" });
     expect(game.fen()).toBe(before);
   });
@@ -563,7 +560,7 @@ describe("MonsGame serialized state copying", () => {
     expect(copy.verboseTrackingEntities[0]?.events).not.toBe(
       source.verboseTrackingEntities[0]?.events,
     );
-    expect(copy.processInput(move, false, false).kind).toBe("events");
+    expect(copy.processInput(move).kind).toBe("events");
     expect(copy.board.get(movedFrom)).toBeUndefined();
     expect(copy.board.get(movedTo)).toEqual(movedItem);
     expect(source.board.get(movedFrom)).toEqual(movedItem);
@@ -580,7 +577,7 @@ describe("MonsGame serialized state copying", () => {
     expect(simulation.takebackFens).toEqual([]);
     expect(simulation.verboseTrackingEntities).toEqual([]);
     expect(simulation.canTakeback(source.activeColor)).toBe(false);
-    expect(simulation.processInput(move, false, false).kind).toBe("events");
+    expect(simulation.processInput(move).kind).toBe("events");
     expect(simulation.board.get(movedFrom)).toBeUndefined();
     expect(simulation.board.get(movedTo)).toEqual(movedItem);
     expect(simulation.takebackFens).toEqual([]);
@@ -602,7 +599,7 @@ describe("MonsGame serialized state copying", () => {
     const hydratedSimulation = restored?.fork();
     expect(hydratedSimulation?.fen()).toBe(source.fen());
     expect(hydratedSimulation?.canTakeback(source.activeColor)).toBe(false);
-    expect(hydratedSimulation?.processInput(move, false, false).kind).toBe("events");
+    expect(hydratedSimulation?.processInput(move).kind).toBe("events");
     expect(hydratedSimulation?.takebackFens).toEqual([]);
     expect(hydratedSimulation?.verboseTrackingEntities).toEqual([]);
   });
@@ -782,14 +779,10 @@ describe("MonsGame board ownership", () => {
     const movedFrom = location(10, 5);
     const movedTo = location(9, 4);
     expect(
-      game.processInput(
-        [
-          { kind: "location", location: movedFrom },
-          { kind: "location", location: movedTo },
-        ],
-        false,
-        false,
-      ).kind,
+      game.processInput([
+        { kind: "location", location: movedFrom },
+        { kind: "location", location: movedTo },
+      ]).kind,
     ).toBe("events");
     expect(boardView.get(movedFrom)).toBeUndefined();
     expect(boardView.get(movedTo)).toBeDefined();
@@ -801,13 +794,13 @@ describe("MonsGame board ownership", () => {
     const removedAt = location(10, 3);
     const game = new MonsGame(false, GameVariant.Classic, supplied);
     const fenBefore = game.fen();
-    const suggestionBefore = game.processInput([], true, false);
+    const suggestionBefore = game.processInput([], "inspect");
 
     supplied.delete(removedAt);
 
     expect(game.fen()).toBe(fenBefore);
     expect(game.board.get(removedAt)).toBeDefined();
-    expect(game.processInput([], true, false)).toEqual(suggestionBefore);
+    expect(game.processInput([], "inspect")).toEqual(suggestionBefore);
   });
 
   it("normalizes supplied item values before sharing them between forks", () => {

@@ -108,9 +108,7 @@ describe("game history", () => {
       { kind: "location", location: { i: 9, j: 4 } },
     ] as const;
     const encode = vi.spyOn(simulation, "fen");
-    expect(simulation.processInput(inputs, false, false)).toEqual(
-      game.processInput(inputs, false, false),
-    );
+    expect(simulation.processInput(inputs)).toEqual(game.processInput(inputs));
     expect(encode).not.toHaveBeenCalled();
     expect(simulation.fen()).toBe(game.fen());
     expect(game.takebackFens).toEqual([fen, game.fen()]);
@@ -331,18 +329,14 @@ describe("game history", () => {
   it("previews a takeback without mutating the game", () => {
     const game = new MonsGame(true, GameVariant.Classic);
     expect(
-      game.processInput(
-        [
-          { kind: "location", location: { i: 10, j: 3 } },
-          { kind: "location", location: { i: 9, j: 2 } },
-        ],
-        false,
-        false,
-      ).kind,
+      game.processInput([
+        { kind: "location", location: { i: 10, j: 3 } },
+        { kind: "location", location: { i: 9, j: 2 } },
+      ]).kind,
     ).toBe("events");
     const before = stateSnapshot(game);
 
-    expect(game.processInput([{ kind: "takeback" }], true, false)).toEqual({
+    expect(game.processInput([{ kind: "takeback" }], "inspect")).toEqual({
       kind: "events",
       events: [{ kind: "takeback" }],
     });
@@ -383,7 +377,7 @@ describe("failed engine input application", () => {
     ] as const;
     const beforeMove = stateSnapshot(game);
 
-    expect(game.processInput(invalidMove, false, false)).toEqual({
+    expect(game.processInput(invalidMove)).toEqual({
       kind: "invalid-input",
     });
     expect(stateSnapshot(game)).toEqual(beforeMove);
@@ -397,11 +391,11 @@ describe("failed engine input application", () => {
     });
     const beforeTakeback = stateSnapshot(game);
 
-    expect(game.processInput([{ kind: "takeback" }], true, false)).toEqual({
+    expect(game.processInput([{ kind: "takeback" }], "inspect")).toEqual({
       kind: "invalid-input",
     });
     expect(stateSnapshot(game)).toEqual(beforeTakeback);
-    expect(game.processInput([{ kind: "takeback" }], false, false)).toEqual({
+    expect(game.processInput([{ kind: "takeback" }])).toEqual({
       kind: "invalid-input",
     });
     expect(stateSnapshot(game)).toEqual(beforeTakeback);

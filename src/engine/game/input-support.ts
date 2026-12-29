@@ -6,20 +6,6 @@ import {
 } from "../model/domain.js";
 import { locationDistance, locationEquals, type Location } from "../board/geometry.js";
 
-export type SuggestedStartInputOptions = {
-  readonly includeManaStartsWithPotionAction: boolean;
-};
-
-export const DEFAULT_SUGGESTED_START_INPUT_OPTIONS: SuggestedStartInputOptions =
-  Object.freeze({
-    includeManaStartsWithPotionAction: false,
-  });
-
-export const FOR_AUTOMOVE_START_INPUT_OPTIONS: SuggestedStartInputOptions =
-  Object.freeze({
-    includeManaStartsWithPotionAction: true,
-  });
-
 export function nextInput(
   input: Input,
   kind: NextInputKind,

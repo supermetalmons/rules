@@ -38,7 +38,7 @@ function replayCase(line: number, testCase: RuleTestCase): void {
     if (inputs === undefined) {
       fail(`fixture line ${line} has invalid inputFen: ${testCase.inputFen}`);
     }
-    const output = game.processInput(inputs, false, false);
+    const output = game.processInput(inputs);
     actualOutputFen = outputFen(output);
   } catch (error) {
     fail(

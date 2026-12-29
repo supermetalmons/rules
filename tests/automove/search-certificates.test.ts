@@ -46,9 +46,7 @@ function search(fen: string, mode: AutomovePreference, maxNodes: number) {
     profile.weights,
   );
   expect(outcome.supported).toBe(true);
-  expect(game.fork().processInput(moveToInputs(outcome.move), false, false).kind).toBe(
-    "events",
-  );
+  expect(game.fork().processInput(moveToInputs(outcome.move)).kind).toBe("events");
   expect(game.fen()).toBe(fen);
   return outcome;
 }
@@ -78,9 +76,7 @@ describe("packed search result certificates", () => {
         const result = searcher.search({ ...limits, maxNodes }, () => false, weights);
         expect(result.score).toBe(WIN_VALUE - 6 + ply);
         expect(result.depth).toBe(7 - ply);
-        expect(game.processInput(moveToInputs(result.move), false, false).kind).toBe(
-          "events",
-        );
+        expect(game.processInput(moveToInputs(result.move)).kind).toBe("events");
       }
       expect(game.winnerColor()).toBe(player);
     },
@@ -96,9 +92,7 @@ describe("packed search result certificates", () => {
       expect(tryLoadPosition(searcher.root, game, 40)).toBe(true);
       const result = searcher.search(limits, () => false, weights);
       expect(result.score).toBeGreaterThanOrEqual(WIN_VALUE - MAX_PLY);
-      expect(game.processInput(moveToInputs(result.move), false, false).kind).toBe(
-        "events",
-      );
+      expect(game.processInput(moveToInputs(result.move)).kind).toBe("events");
     }
     expect(game.winnerColor()).toBe("black");
   });
@@ -109,13 +103,11 @@ describe("packed search result certificates", () => {
     const outcome = search(fen, "fast", 2_048);
     expect(outcome.score).toBe(-WIN_VALUE + 1);
     const { game } = loaded(fen);
-    expect(game.processInput(moveToInputs(outcome.move), false, false).kind).toBe(
-      "events",
-    );
+    expect(game.processInput(moveToInputs(outcome.move)).kind).toBe("events");
     expect(game.activeColor).toBe("black");
     const reply = parseInputArrayFen("l0,9;l0,10");
     if (reply === undefined) throw new Error("winning reply must parse");
-    expect(game.processInput(reply, false, false).kind).toBe("events");
+    expect(game.processInput(reply).kind).toBe("events");
     expect(game.winnerColor()).toBe("black");
   });
 
@@ -128,7 +120,7 @@ describe("packed search result certificates", () => {
     for (const inputFen of ["l0,2;l1,3", "l1,1;l2,2"]) {
       const input = parseInputArrayFen(inputFen);
       if (input === undefined) throw new Error("defense input must parse");
-      expect(game.processInput(input, false, false).kind).toBe("events");
+      expect(game.processInput(input).kind).toBe("events");
     }
     expect(game.activeColor).toBe("white");
     expect(game.winnerColor()).toBeUndefined();
@@ -170,14 +162,12 @@ describe("packed search result certificates", () => {
 
         const { game } = loaded(TERMINAL_SCOUT_FEN);
         const winner = game.activeColor;
-        expect(game.processInput(moveToInputs(outcome.move), false, false).kind).toBe(
-          "events",
-        );
+        expect(game.processInput(moveToInputs(outcome.move)).kind).toBe("events");
         expect(game.activeColor).toBe(winner);
         expect(game.winnerColor()).toBeUndefined();
         const continuation = parseInputArrayFen("l1,9;l0,10");
         if (continuation === undefined) throw new Error("winning reply must parse");
-        expect(game.processInput(continuation, false, false).kind).toBe("events");
+        expect(game.processInput(continuation).kind).toBe("events");
         expect(game.winnerColor()).toBe(winner);
       }
     },
@@ -199,7 +189,7 @@ describe("packed search result certificates", () => {
       const input = parseInputArrayFen(step);
       if (!input) throw new Error("winning move must parse");
       expect(game.activeColor).toBe(player);
-      expect(game.processInput(input, false, false).kind).toBe("events");
+      expect(game.processInput(input).kind).toBe("events");
     }
     expect(game.winnerColor()).toBe(player);
   });
@@ -300,7 +290,7 @@ describe("packed search result certificates", () => {
         const line = game.fork();
         const first = parseInputArrayFen(move);
         if (!first) throw new Error("invalid mana move");
-        expect(line.processInput(first, false, false).kind).toBe("events");
+        expect(line.processInput(first).kind).toBe("events");
         const attacker = line.activeColor;
         expect(attacker).not.toBe(game.activeColor);
         for (const step of reply.split(" ")) {
@@ -308,7 +298,7 @@ describe("packed search result certificates", () => {
           if (!input) throw new Error("invalid reply");
           if (
             line.activeColor !== attacker ||
-            line.processInput(input, false, false).kind !== "events"
+            line.processInput(input).kind !== "events"
           )
             break;
           if (line.winnerColor() === attacker) return true;

@@ -1,5 +1,5 @@
 import { suggestMove as suggestAutomove } from "../automove/suggestion.js";
-import { parseInputArrayFen } from "../engine/codec/input.js";
+import { inputArrayFen } from "../engine/codec/input.js";
 import { fromEngineEvent, fromEngineInput } from "./conversions.js";
 import { engineOf, gameFromFen, previousGame, Game as RulesGame } from "./rules.js";
 import type { MoveSuggestion } from "./types.js";
@@ -20,17 +20,11 @@ export class Game extends RulesGame {
       throw new TypeError(`unsupported automove preference: ${String(preference)}`);
     }
     const suggestion = suggestAutomove(engineOf(this), preference);
-    if (suggestion.output.kind !== "events") {
-      return undefined;
-    }
-    const engineInputs = parseInputArrayFen(suggestion.inputFen);
-    if (engineInputs === undefined) {
-      return undefined;
-    }
+    if (!suggestion) return undefined;
     return {
-      inputs: engineInputs.map(fromEngineInput),
-      inputFen: suggestion.inputFen,
-      events: suggestion.output.events.map(fromEngineEvent),
+      inputs: suggestion.inputs.map(fromEngineInput),
+      inputFen: inputArrayFen(suggestion.inputs),
+      events: suggestion.events.map(fromEngineEvent),
     };
   }
 }

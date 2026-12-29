@@ -9,7 +9,7 @@ import {
   applyFastMove,
   positionWinner,
 } from "../../src/automove/state.js";
-import { deterministicLegalFallbackInputs } from "../../src/automove/suggestion.js";
+import { deterministicLegalFallback } from "../../src/automove/suggestion.js";
 import type { GameVariant } from "../../src/engine/board/config.js";
 import { inputArrayFen, parseInputArrayFen } from "../../src/engine/codec/input.js";
 import { MonsGame } from "../../src/engine/game/mons-game.js";
@@ -67,8 +67,8 @@ it("agrees with the rules engine on every generated move at recorded positions",
       if (!tryLoadPosition(root, game, 1)) throw new Error(`Unsupported ${label}`);
       const count = generateMoves(root, moves);
       if (count === 0) {
-        const fallback = deterministicLegalFallbackInputs(game);
-        expect(game.fork().processInput(fallback, false, false).kind, label).toBe(
+        const fallback = deterministicLegalFallback(game);
+        expect(game.fork().processInput(fallback?.inputs ?? []).kind, label).toBe(
           "events",
         );
       }
@@ -78,7 +78,7 @@ it("agrees with the rules engine on every generated move at recorded positions",
         const inputs = moveToInputs(move);
         const child = game.fork();
         if (
-          child.processInput(inputs, false, false).kind !== "events" ||
+          child.processInput(inputs).kind !== "events" ||
           !tryLoadPosition(expected, child, 0)
         ) {
           throw new Error(`Rejected ${inputArrayFen(inputs)} at ${label}`);
@@ -96,7 +96,7 @@ it("agrees with the rules engine on every generated move at recorded positions",
       positions++;
       transitions += count;
       const inputs = parseInputArrayFen(recorded);
-      if (!inputs || game.processInput(inputs, false, false).kind !== "events") {
+      if (!inputs || game.processInput(inputs).kind !== "events") {
         throw new Error(`Failed to replay ${recorded} at ${label}`);
       }
     }

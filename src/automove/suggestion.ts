@@ -1,22 +1,24 @@
-import { BOARD_CELLS, locationIndex } from "../engine/board/geometry.js";
-import { inputArrayFen } from "../engine/codec/input.js";
-import { FOR_AUTOMOVE_START_INPUT_OPTIONS } from "../engine/game/input-support.js";
+import { BOARD_CELLS, locationIndex, type Location } from "../engine/board/geometry.js";
 import type { MonsGame } from "../engine/game/mons-game.js";
 import {
   MAX_INPUTS_PER_MOVE,
   MODIFIER_RANK,
+  type Event,
   type Input,
-  type Output,
 } from "../engine/model/domain.js";
+import {
+  canPlayerMoveMana,
+  shouldSuggestRegularManaStarts,
+} from "../engine/rules/legality.js";
 import {
   selectPackedInputs,
   type AutomoveClock,
   type AutomovePreference,
 } from "./selector.js";
 
-type AutomoveSuggestion = {
-  readonly output: Output;
-  readonly inputFen: string;
+type Suggestion = {
+  readonly inputs: readonly Input[];
+  readonly events: readonly Event[];
 };
 
 function inputRank(input: Input): number {
@@ -25,64 +27,57 @@ function inputRank(input: Input): number {
   return BOARD_CELLS + MODIFIER_RANK[input.modifier];
 }
 
-function applyInputs(
-  game: MonsGame,
-  inputs: readonly Input[],
-): Extract<Output, { readonly kind: "events" }> | undefined {
-  const output = game.fork().processInput(inputs, false, false);
-  return output.kind === "events" ? output : undefined;
-}
-
-export function deterministicLegalFallbackInputs(game: MonsGame): Input[] {
-  const simulated = game.fork();
-  const options = FOR_AUTOMOVE_START_INPUT_OPTIONS;
+export function deterministicLegalFallback(game: MonsGame): Suggestion | undefined {
+  const simulation = game.fork();
   const inputs: Input[] = [];
-  const findCompletion = (): boolean => {
-    const output =
-      inputs.length === 0
-        ? simulated.processInputWithStartOptions(inputs, true, false, options)
-        : simulated.inspectInputGrammar(inputs, options);
-    if (output.kind === "invalid-input") return false;
-    if (output.kind === "events") {
-      return inputs.length > 0 && applyInputs(simulated, inputs) !== undefined;
+  const complete = (input: Input): Suggestion | undefined => {
+    inputs.push(input);
+    const result = simulation.processInput(inputs);
+    if (result.kind === "events") return { inputs, events: result.events };
+    if (result.kind === "next-input-options" && inputs.length < MAX_INPUTS_PER_MOVE) {
+      const choices = result.nextInputs.map((option) => option.input);
+      for (const choice of choices.sort((a, b) => inputRank(a) - inputRank(b))) {
+        const move = complete(choice);
+        if (move) return move;
+      }
     }
-    if (inputs.length === MAX_INPUTS_PER_MOVE) return false;
-
-    const choices: Input[] =
-      output.kind === "locations-to-start-from"
-        ? output.locations.map((location) => ({ kind: "location", location }))
-        : output.nextInputs.map(({ input }) => input);
-    for (const choice of choices.sort((a, b) => inputRank(a) - inputRank(b))) {
-      inputs.push(choice);
-      if (findCompletion()) return true;
-      inputs.pop();
-    }
-    return false;
+    inputs.pop();
+    return undefined;
   };
 
-  return findCompletion() ? inputs : [];
+  const tryStarts = (starts: Location[]) => {
+    for (const location of starts.sort((a, b) => locationIndex(a) - locationIndex(b))) {
+      const move = complete({ kind: "location", location });
+      if (move) return move;
+    }
+    return undefined;
+  };
+  const { board, activeColor } = simulation;
+  const mons = board.allMonsLocations(activeColor);
+  if (!canPlayerMoveMana(simulation)) return tryStarts(mons);
+  const mana = board.allFreeRegularManaLocations(activeColor);
+  // Start hints determine priority only. A suggested Spirit target can have no landing.
+  if (shouldSuggestRegularManaStarts(simulation, true, true))
+    return tryStarts([...mons, ...mana]);
+  return tryStarts(mons) ?? tryStarts(mana);
 }
 
 export function suggestMove(
   game: MonsGame,
   preference: AutomovePreference,
   clock?: AutomoveClock,
-): AutomoveSuggestion {
+): Suggestion | undefined {
   const sourceFen = game.fen();
   const selected = selectPackedInputs(game, preference, clock);
-  let inputs =
-    selected.kind === "selected"
-      ? selected.inputs
-      : deterministicLegalFallbackInputs(game);
-  let output = applyInputs(game, inputs);
-  if (output === undefined && selected.kind === "selected") {
-    inputs = deterministicLegalFallbackInputs(game);
-    output = applyInputs(game, inputs);
+  let suggestion: Suggestion | undefined;
+  if (selected.kind === "selected") {
+    const result = game.fork().processInput(selected.inputs);
+    if (result.kind === "events")
+      suggestion = { inputs: selected.inputs, events: result.events };
   }
+  suggestion ??= deterministicLegalFallback(game);
   if (game.fen() !== sourceFen) {
     throw new Error("automove suggestion mutated its source game");
   }
-  return output === undefined
-    ? { output: { kind: "invalid-input" }, inputFen: "" }
-    : { output, inputFen: inputArrayFen(inputs) };
+  return suggestion;
 }

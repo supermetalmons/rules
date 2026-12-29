@@ -60,7 +60,7 @@ export function replayInterleavedMoves(
         blackMovesProcessed,
       };
     }
-    const output = game.processInput(inputs, false, false);
+    const output = game.processInput(inputs);
     if (output.kind !== "events" || output.events.length === 0) {
       return {
         status:
