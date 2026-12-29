@@ -1,6 +1,3 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 
 import { replayInterleavedMoves } from "../../src/api/replay.js";
@@ -42,6 +39,7 @@ import {
   type MonKind as MonKindValue,
   type Square,
 } from "../../src/entrypoints/mons-rules.js";
+import { recordedGame, type RecordedGame } from "../helpers/recorded-games.js";
 
 const WHITE_TURN = [
   "l10,5;l9,5",
@@ -59,22 +57,6 @@ const BLACK_TURN = [
   "l4,5;l5,5",
   "l4,3;l3,2",
 ] as const;
-
-type CompleteGame = {
-  readonly gameVariant: string;
-  readonly turns: readonly (readonly string[])[];
-};
-
-function firstCompleteGame(): CompleteGame {
-  const corpusPath = fileURLToPath(
-    new URL("../../test-data/complete-games/v1/complete-games.jsonl", import.meta.url),
-  );
-  const firstLine = readFileSync(corpusPath, "utf8").split("\n", 1)[0];
-  if (firstLine === undefined || firstLine.trim() === "") {
-    throw new Error("complete-game corpus must contain at least one game");
-  }
-  return JSON.parse(firstLine) as CompleteGame;
-}
 
 function appendUnreadableMove(moves: string[]): void {
   Object.defineProperty(moves, moves.length, {
@@ -97,11 +79,11 @@ function allowOneReadPerMove(moves: string[]): void {
   }
 }
 
-function replayCompleteGame(completeGame: CompleteGame): {
+function replayCompleteGame(completeGame: RecordedGame): {
   readonly game: Game;
   readonly moves: Record<ColorValue, string[]>;
 } {
-  const game = new Game({ variant: GameVariant.Classic });
+  const game = new Game({ variant: completeGame.gameVariant });
   const moves: Record<ColorValue, string[]> = {
     [Color.White]: [],
     [Color.Black]: [],
@@ -349,7 +331,7 @@ describe("resolveMatch", () => {
   });
 
   it("skips history snapshots and stops reading at the winning move", () => {
-    const { game, moves } = replayCompleteGame(firstCompleteGame());
+    const { game, moves } = replayCompleteGame(recordedGame(1));
     const fen = game.toFen();
     const losingMoves = game.winner === Color.White ? moves.black : moves.white;
     appendUnreadableMove(losingMoves);
@@ -368,7 +350,7 @@ describe("resolveMatch", () => {
   });
 
   it.each(["garbage", "z;l0,0", "z"])("stops reading after invalid %s", (move) => {
-    const { game } = replayCompleteGame(firstCompleteGame());
+    const { game } = replayCompleteGame(recordedGame(1));
     const fen = game.toFen();
     const moves = [move];
     appendUnreadableMove(moves);
@@ -378,7 +360,7 @@ describe("resolveMatch", () => {
   });
 
   it("rejects an opening takeback even if a second read would return a legal move", () => {
-    const { game, moves } = replayCompleteGame(firstCompleteGame());
+    const { game, moves } = replayCompleteGame(recordedGame(1));
     const fen = game.toFen();
     let reads = 0;
     Object.defineProperty(moves.white, 0, {
@@ -396,7 +378,7 @@ describe("resolveMatch", () => {
   it.each([Color.White, Color.Black])(
     "reads each move once for a takeback by %s",
     (color) => {
-      const { game, moves } = replayCompleteGame(firstCompleteGame());
+      const { game, moves } = replayCompleteGame(recordedGame(1));
       const fen = game.toFen();
       const first = color === Color.White ? WHITE_TURN[0] : BLACK_TURN[0];
       moves[color].unshift(first, "z");
@@ -413,7 +395,7 @@ describe("resolveMatch", () => {
   );
 
   it("validates a terminal complete-game submission", () => {
-    const completeGame = firstCompleteGame();
+    const completeGame = recordedGame(1);
     expect(completeGame.gameVariant).toBe("Classic");
 
     const { game, moves } = replayCompleteGame(completeGame);

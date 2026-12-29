@@ -7,6 +7,7 @@ import { isDeepStrictEqual } from "node:util";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { Game, GameVariant } from "../../src/entrypoints/mons-rules.js";
+import { recordedGame } from "../helpers/recorded-games.js";
 
 const PREFERENCES = ["fast", "normal", "pro"] as const;
 type Preference = (typeof PREFERENCES)[number];
@@ -92,10 +93,6 @@ const previousCorpusDirectory = fileURLToPath(
 const manifest = JSON.parse(
   readFileSync(join(corpusDirectory, "manifest.json"), "utf8"),
 ) as CorpusManifest;
-const recordedGames = readFileSync(
-  new URL("../../test-data/complete-games/v1/complete-games.jsonl", import.meta.url),
-  "utf8",
-).split("\n");
 const corpusBytes = readFileSync(join(corpusDirectory, manifest.corpusFile));
 const states = corpusBytes
   .toString("utf8")
@@ -112,15 +109,6 @@ const previousStates = readFileSync(
 
 function sha256(value: string | Uint8Array): string {
   return createHash("sha256").update(value).digest("hex");
-}
-
-function recordedGame(gameNumber: number) {
-  const line = recordedGames[gameNumber - 1];
-  if (!line) throw new Error(`missing game ${gameNumber}`);
-  return JSON.parse(line) as {
-    gameVariant: GameVariant;
-    turns: string[][];
-  };
 }
 
 function recordedPosition(

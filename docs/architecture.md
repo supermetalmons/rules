@@ -90,7 +90,7 @@ Automove is one flat packed-search implementation:
 | `moves`, `move-cache`, `ordering`                     | Complete-move generation, per-search move lists and deterministic ordering       |
 | `evaluation-weights`, `mana-evaluation`, `evaluation` | Validated weights, reusable mana features, attack data, and position scoring     |
 | `search-tuning`, `transposition`, `search`            | Search limits, bounded caches, iterative deepening, and selective PVS/negamax    |
-| `pool-finishes`, `turn-search`                        | Routes to individual pools, complete turns, replies, and follow-ups              |
+| `pool-routes`, `pool-finishes`, `turn-search`         | Routes to individual pools, complete turns, replies, and follow-ups              |
 | `selector`                                            | Public preference profiles, deadlines, and optional searcher reuse               |
 | `suggestion`                                          | Source-pure application checks and deterministic legal fallback                  |
 
@@ -146,7 +146,16 @@ same continuation on the next call. The direct search counts a second
 delivery when the Drainer can deliver its load, collect another mana and
 return to the same pool within the remaining steps.
 
-Next, each pool gets an initial pass of up to 768 units. A move usually
+Pool analysis first looks for a Drainer route or a mana source within
+the maximum push distance plus a regular step. It counts loose mana and
+the opposing Drainer's load. Target selection chooses the delivery,
+potential attack or Spirit assist. When a regular mana step requires a
+second pool it can return to the general finish search. Ranking then
+filters and scores the moves in generation order. The pool-specific and
+unranked callers skip ordinary Spirit approach and advance bonuses, since
+only the tactical search and general finish search read those keys.
+
+Each pool gets an initial pass of up to 768 units. A move usually
 gets a quarter of the remaining work. A later Spirit step tied for
 first place gets a third. The first move gets half with two or more
 potions, or with one potion for a Spirit step at or above the tactical

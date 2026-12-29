@@ -1,19 +1,17 @@
-import { readFileSync } from "node:fs";
-
 import { expect, it } from "vitest";
 
 import { moveToInputs, tryLoadPosition } from "../../src/automove/bridge.js";
-import { generateMoves, MAX_MOVES } from "../../src/automove/moves.js";
+import { generateMoves, MAX_MOVES, SCORE_KEY } from "../../src/automove/moves.js";
 import {
   FastPosition,
   applyFastMove,
   positionWinner,
 } from "../../src/automove/state.js";
 import { deterministicLegalFallback } from "../../src/automove/suggestion.js";
-import type { GameVariant } from "../../src/engine/board/config.js";
 import { inputArrayFen, parseInputArrayFen } from "../../src/engine/codec/input.js";
 import { MonsGame } from "../../src/engine/game/mons-game.js";
 import { fastPositionSnapshot } from "../automove/test-helper.js";
+import { recordedGames } from "../helpers/recorded-games.js";
 
 function sameValues(left: ArrayLike<number>, right: ArrayLike<number>): boolean {
   if (left.length !== right.length) return false;
@@ -45,27 +43,27 @@ function matches(actual: FastPosition, expected: FastPosition): boolean {
 }
 
 it("agrees with the rules engine on every generated move at recorded positions", () => {
-  const source = new URL(
-    "../../test-data/complete-games/v1/complete-games.jsonl",
-    import.meta.url,
-  );
-  const records = readFileSync(source, "utf8").trimEnd().split("\n");
   const moves = new Int32Array(MAX_MOVES);
+  const keys = new Int32Array(MAX_MOVES);
+  const unranked = new Int32Array(MAX_MOVES);
+  const forPool = new Int32Array(MAX_MOVES);
+  const poolKeys = new Int32Array(MAX_MOVES);
   const root = new FastPosition();
   const actual = new FastPosition();
   const expected = new FastPosition();
   let positions = 0;
   let transitions = 0;
-  for (const [index, line] of records.entries()) {
-    const { gameVariant, turns } = JSON.parse(line) as {
-      gameVariant: GameVariant;
-      turns: string[][];
-    };
+  for (const { number, gameVariant, turns } of recordedGames()) {
     const game = MonsGame.forReplay(gameVariant, true);
     for (const [ply, recorded] of turns.flat().entries()) {
-      const label = `game ${index + 1}, ply ${ply + 1}`;
+      const label = `game ${number}, ply ${ply + 1}`;
       if (!tryLoadPosition(root, game, 1)) throw new Error(`Unsupported ${label}`);
-      const count = generateMoves(root, moves);
+      const count = generateMoves(root, moves, keys);
+      if (
+        generateMoves(root, unranked) !== count ||
+        generateMoves(root, forPool, poolKeys, "pool") !== count
+      )
+        throw new Error(`Inconsistent move counts at ${label}`);
       if (count === 0) {
         const fallback = deterministicLegalFallback(game);
         expect(game.fork().processInput(fallback?.inputs ?? []).kind, label).toBe(
@@ -75,6 +73,10 @@ it("agrees with the rules engine on every generated move at recorded positions",
       for (let i = 0; i < count; i++) {
         const move = moves[i];
         if (move === undefined) throw new Error(`Missing generated move at ${label}`);
+        if (unranked[i] !== move || forPool[i] !== move)
+          throw new Error(`Inconsistent move order at ${label}, slot ${i}`);
+        if ((keys[i] ?? 0) >= SCORE_KEY && keys[i] !== poolKeys[i])
+          throw new Error(`Lost scoring priority at ${label}, slot ${i}`);
         const inputs = moveToInputs(move);
         const child = game.fork();
         if (

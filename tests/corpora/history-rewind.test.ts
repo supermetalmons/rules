@@ -1,28 +1,19 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 
 import { expect, it } from "vitest";
 
-import { Game, type GameVariant } from "../../src/entrypoints/mons-rules.js";
+import { Game } from "../../src/entrypoints/mons-rules.js";
+import { recordedGames } from "../helpers/recorded-games.js";
 
 it("undoes, replays and rewinds recorded games across turn and winner boundaries", () => {
-  const source = new URL(
-    "../../test-data/complete-games/v1/complete-games.jsonl",
-    import.meta.url,
-  );
-  const records = readFileSync(source, "utf8").trimEnd().split("\n");
   let takebacks = 0;
   let rewinds = 0;
-  for (const [index, line] of records.entries()) {
-    const { gameVariant, turns } = JSON.parse(line) as {
-      gameVariant: GameVariant;
-      turns: string[][];
-    };
+  for (const { number, gameVariant, turns } of recordedGames()) {
     const game = new Game({ variant: gameVariant });
     const fens = [game.toFen()];
     for (const turn of turns) {
       for (const [step, input] of turn.entries()) {
-        const label = `game ${index + 1}, ply ${fens.length}`;
+        const label = `game ${number}, ply ${fens.length}`;
         const result = game.playFen(input);
         assert.equal(result.kind, "complete", label);
         const after = game.toFen();

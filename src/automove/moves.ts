@@ -173,6 +173,7 @@ function generateMonMoves(
   out: Int32Array,
   start: number,
   keys: Int32Array,
+  rankSpirit: boolean,
 ): number {
   let count = start;
   let hadRawStartOption = false;
@@ -183,7 +184,9 @@ function generateMonMoves(
   const drainer = kind === KIND_DRAINER;
   const canPickUp = loaded ? mana !== 0 : drainer;
   const aim =
-    !loaded && kind === KIND_SPIRIT ? spiritApproachTarget(position, from) : -1;
+    !loaded && kind === KIND_SPIRIT && rankSpirit
+      ? spiritApproachTarget(position, from)
+      : -1;
   const walk = aim < 0 ? 0 : Math.abs(chebyshev(from, aim) - 2);
   const distance = u8(POOL_DISTANCE, from);
   const first = i32(NEIGHBORS.starts, from);
@@ -325,6 +328,7 @@ function generateSpiritMoves(
   out: Int32Array,
   start: number,
   keys: Int32Array,
+  rankSpirit: boolean,
 ): number {
   let count = start;
   let hadRawStartOption = false;
@@ -340,7 +344,7 @@ function generateSpiritMoves(
     }
     hadRawStartOption = true;
     const targetManaForKey = cellMana(target);
-    const targetIsLooseMana = cellOccupancy(target) === OCC_MANA;
+    const targetIsLooseMana = rankSpirit && cellOccupancy(target) === OCC_MANA;
     const targetPoolDistance = u8(POOL_DISTANCE, to);
     const manaKeyBonus =
       SCORE_KEY + manaScoreValue(targetManaForKey, active) * (1 << 18);
@@ -411,8 +415,11 @@ const FALLBACK_KEYS = new Int32Array(MAX_MOVES);
 export function generateMoves(
   position: FastPosition,
   out: Int32Array,
-  keys: Int32Array = FALLBACK_KEYS,
+  orderKeys?: Int32Array,
+  ordering: "tactical" | "pool" = "tactical",
 ): number {
+  const keys = orderKeys ?? FALLBACK_KEYS;
+  const rankSpirit = !!orderKeys && ordering === "tactical";
   const active = position.active;
   const canMove = canMoveMonForCounts(position.monsMoves);
   const actionAvailable = canUseAction(position);
@@ -430,7 +437,15 @@ export function generateMoves(
     if (!carriesItem && cellCooldown(cell) !== 0) continue;
 
     if (canMove) {
-      const result = generateMonMoves(position, from, cell, out, count, keys);
+      const result = generateMonMoves(
+        position,
+        from,
+        cell,
+        out,
+        count,
+        keys,
+        rankSpirit,
+      );
       count = generatedMoveCount(result);
       hasRawStartOption ||= hadStartOption(result);
     }
@@ -448,7 +463,7 @@ export function generateMoves(
       } else if (kind === KIND_DEMON) {
         actions = generateDemonMoves(position, from, out, count, keys);
       } else if (kind === KIND_SPIRIT) {
-        actions = generateSpiritMoves(position, from, out, count, keys);
+        actions = generateSpiritMoves(position, from, out, count, keys, rankSpirit);
       }
     }
     count = generatedMoveCount(actions);

@@ -310,8 +310,9 @@ export class TurnSearch {
         if (!work.spend()) return false;
         const move = i32(this.#replyLine, i);
         const count = generateMoves(trial, this.#legal);
-        const index = this.#legal.indexOf(move);
-        if (index < 0 || index >= count) break;
+        let index = 0;
+        while (index < count && this.#legal[index] !== move) index++;
+        if (index === count) break;
         const result = applyFastMove(trial, move);
         if (result === position.active) return true;
         if (result === FAST_MOVE_UNREPRESENTABLE) this.unsupported = true;
