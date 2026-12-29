@@ -78,7 +78,9 @@ const MANA_DEVELOPMENT = Int16Array.from(
   (_, slot) => {
     const index = slot % BOARD_CELLS;
     const sign = slot < BOARD_CELLS ? 1 : -1;
-    return sign * i32(MANA_PROGRESS, u8(POOL_DISTANCE, index)) + 760 * homeRank(index);
+    return (
+      sign * (MANA_PROGRESS[u8(POOL_DISTANCE, index)] ?? 0) + 760 * homeRank(index)
+    );
   },
 );
 
@@ -90,7 +92,7 @@ const MON_DEVELOPMENT = Int16Array.from(
     const index = slot % BOARD_CELLS;
     const sign = id % COLOR_COUNT === 0 ? 1 : -1;
     const distance = chebyshev(index, SUPERMANA_BASE_INDEX);
-    const central = sign * i32(DEVELOPMENT, kind) * (BOARD_CENTER_INDEX - distance);
+    const central = sign * (DEVELOPMENT[kind] ?? 0) * (BOARD_CENTER_INDEX - distance);
     return kind === KIND_DEMON ? central - 200 * homeRank(index) : central;
   },
 );
@@ -131,7 +133,7 @@ export function setupLead(p: FastPosition): number {
       continue;
     }
     const owner = mana - 1;
-    lead += i32(MANA_DEVELOPMENT, owner * BOARD_CELLS + index);
+    lead += MANA_DEVELOPMENT[owner * BOARD_CELLS + index] ?? 0;
     if (distance <= 2) {
       const pool = u8(NEAREST_POOL, index);
       if (!manaMoveAllowed(p, pool) && cellMonColor(u16(cells, pool)) !== owner)
@@ -142,7 +144,7 @@ export function setupLead(p: FastPosition): number {
   lead -= drainerValue(u16(cells, black), 1, blackOwn, blackOther);
   for (let id = 0; id < monLocations.length; id++) {
     const index = i32(monLocations, id);
-    if (index >= 0) lead += i32(MON_DEVELOPMENT, id * BOARD_CELLS + index);
+    if (index >= 0) lead += MON_DEVELOPMENT[id * BOARD_CELLS + index] ?? 0;
   }
   return p.active === 0 || lead === 0 ? lead : -lead;
 }

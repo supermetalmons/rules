@@ -742,7 +742,7 @@ export class FastSearcher {
       keyLo = stateKeyLo(position, scalar);
       keyHi = stateKeyHi(position, scalar);
     }
-    const slot = ((keyLo ^ (keyHi * 3)) & EVAL_CACHE_MASK) << 2;
+    const slot = ((keyLo ^ Math.imul(keyHi, 3)) & EVAL_CACHE_MASK) << 2;
     const cache = this.#evalCache;
     let value: number;
     if (

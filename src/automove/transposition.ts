@@ -222,8 +222,8 @@ export function stateKeyLo(position: FastPosition, scalar: number): number {
   return (
     position.hashLo ^
     i32(Z_SCALAR_LO, scalar) ^
-    (position.whiteScore * 0x9e3779b1) ^
-    (position.blackScore * 0x7f4a7c15) ^
+    Math.imul(position.whiteScore, 0x9e3779b1) ^
+    Math.imul(position.blackScore, 0x7f4a7c15) ^
     i32(position.potions, 0)
   );
 }
@@ -232,8 +232,8 @@ export function stateKeyHi(position: FastPosition, scalar: number): number {
   return (
     position.hashHi ^
     i32(Z_SCALAR_HI, scalar) ^
-    (position.whiteScore * 0x85ebca6b) ^
-    (position.blackScore * 0xc2b2ae35) ^
+    Math.imul(position.whiteScore, 0x85ebca6b) ^
+    Math.imul(position.blackScore, 0xc2b2ae35) ^
     i32(position.potions, 1)
   );
 }
