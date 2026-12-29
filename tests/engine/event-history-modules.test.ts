@@ -139,7 +139,7 @@ describe("game history", () => {
     ]);
   });
 
-  it("prepares takeback without mutation and commits it explicitly", () => {
+  it("prepares a rewound history without mutating the source", () => {
     const history = new GameHistory(true);
     const firstTracking = {
       fen: "first",
@@ -158,17 +158,13 @@ describe("game history", () => {
 
     const prepared = history.prepareTakeback(Color.White, Color.White);
 
-    expect(prepared).toEqual({
-      previousFen: "first",
-      takebackFens: ["first"],
-      trackingEntries: [firstTracking],
-    });
+    expect(history.takebackFen(Color.White, Color.White)).toBe("first");
+    expect(prepared?.takebackFens).toEqual(["first"]);
+    expect(prepared?.trackingEntries).toEqual([firstTracking]);
     expect(history.takebackFens).toEqual(["first", "second"]);
     expect(history.trackingEntries).toEqual([firstTracking, secondTracking]);
-    if (prepared === undefined) return;
-    history.commitTakeback(prepared);
-    expect(history.takebackFens).toEqual(["first"]);
-    expect(history.trackingEntries).toEqual([firstTracking]);
+    expect(prepared?.canTakeback(Color.White, Color.White)).toBe(false);
+    expect(history.prepareTakeback(Color.White, Color.Black)).toBeUndefined();
   });
 
   it("detaches replacement inputs, getter snapshots, and copied histories", () => {
@@ -218,7 +214,7 @@ describe("game history", () => {
     expect(history.trackingEntries).toEqual(expected);
   });
 
-  it("detaches prepared takebacks on output and commit on input", () => {
+  it("keeps rewound branches independent of exported snapshots and later writes", () => {
     const history = new GameHistory(true);
     const firstTracking = {
       fen: "first",
@@ -254,15 +250,10 @@ describe("game history", () => {
     const preparedEvent = requireBombExplosion(prepared.trackingEntries);
     expect(Reflect.set(preparedEvent.at, "i", 99)).toBe(true);
     expect(Reflect.set(preparedEvent, "at", { i: 99, j: 99 })).toBe(true);
-    prepared.trackingEntries.length = 0;
+    expect(Reflect.set(prepared.trackingEntries, "length", 0)).toBe(true);
     expect(history.trackingEntries).toEqual(expectedSourceTracking);
 
-    const preparedForCommit = history.prepareTakeback(Color.White, Color.White);
-    if (preparedForCommit === undefined) {
-      throw new Error("history must prepare a takeback for commit");
-    }
-    const committed = new GameHistory(true);
-    committed.commitTakeback(preparedForCommit);
+    const committed = prepared.copy();
     const committedExpected = [
       {
         fen: "first",
@@ -270,12 +261,8 @@ describe("game history", () => {
         events: [bombExplosion(2, 3)],
       },
     ];
-    const preparedForCommitEvent = requireBombExplosion(
-      preparedForCommit.trackingEntries,
-    );
-    expect(Reflect.set(preparedForCommitEvent.at, "j", 99)).toBe(true);
-    expect(Reflect.set(preparedForCommitEvent, "at", { i: 99, j: 99 })).toBe(true);
-    preparedForCommit.trackingEntries.length = 0;
+    prepared.replace({ takebackFens: ["other"], trackingEntries: [] });
+    history.resetForLoadedFen();
 
     expect(committed.takebackFens).toEqual(["first"]);
     expect(committed.trackingEntries).toEqual(committedExpected);

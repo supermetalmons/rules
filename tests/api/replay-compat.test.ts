@@ -258,6 +258,35 @@ describe("Game history", () => {
     expect(game.previousTurn(["not-a-fen", game.toFen()])).toBeUndefined();
   });
 
+  it("validates supplied takebacks and lets previous games branch without exporting the tracking log", () => {
+    const game = new Game();
+    const initial = game.toFen();
+    const other = new Game({ variant: GameVariant.OuterEdgeManaRows }).toFen();
+    expect(game.playFen("l10,3;l9,2").kind).toBe("complete");
+    const first = game.toFen();
+    expect(game.playFen("l10,4;l9,3").kind).toBe("complete");
+    const original = game.toFen();
+    const history = game.trackingEntries;
+    const getEntries = vi.spyOn(GameHistory.prototype, "trackingEntries", "get");
+    try {
+      expect(game.previousTurn(["bad", first])).toBeUndefined();
+      expect(game.previousTurn([other, first])).toBeUndefined();
+      const previous = game.previousTurn([initial, first, "unused"]);
+      if (!previous) throw new Error("valid prefix must restore");
+      expect(previous.playFen("l9,2;l8,1").kind).toBe("complete");
+      expect(previous.toFen()).not.toBe(original);
+      expect(previous.takeback().kind).toBe("complete");
+      expect(previous.toFen()).toBe(first);
+      expect(previous.takeback().kind).toBe("complete");
+      expect(previous.toFen()).toBe(initial);
+      expect(getEntries).not.toHaveBeenCalled();
+    } finally {
+      getEntries.mockRestore();
+    }
+    expect(game.trackingEntries).toEqual(history);
+    expect(game.toFen()).toBe(original);
+  });
+
   it("restores the first move from an empty pre-move takeback snapshot", () => {
     const game = new Game();
     const initialFen = game.toFen();

@@ -117,6 +117,30 @@ export class MonsGame {
     this.#history.replace(replacement);
   }
 
+  public copyHistoryFrom(other: MonsGame): void {
+    this.#history = other.#history.copy();
+  }
+
+  public previousTurn(takebackFens: readonly string[]): MonsGame | undefined {
+    const previous = this.#history.previousTracked();
+    if (!previous) return undefined;
+    const restored = MonsGame.fromFen(previous.fen, true);
+    if (!restored) return undefined;
+    const index = takebackFens.lastIndexOf(previous.fen);
+    if (takebackFens.length && index < 0) return undefined;
+    const prefix = takebackFens.slice(0, index + 1);
+    for (const fen of prefix) {
+      if (typeof fen !== "string") return undefined;
+      const state = parseGameFen(fen);
+      if (state?.board.variant !== restored.variant() || gameFen(state) !== fen) {
+        return undefined;
+      }
+    }
+    previous.history.replace({ takebackFens: prefix });
+    restored.#history = previous.history;
+    return restored;
+  }
+
   /**
    * Copy only the scalar state represented by game FEN. Callers keep board,
    * history, tracking, and cache ownership explicit.
@@ -213,7 +237,7 @@ export class MonsGame {
         const prepared = this.#history.prepareTakeback(color, color);
         if (prepared === undefined) return { kind: "invalid-input" };
         this.#updateWith(previous);
-        this.#history.commitTakeback(prepared);
+        this.#history = prepared;
       }
       return { kind: "events", events: [{ kind: "takeback" }] };
     }

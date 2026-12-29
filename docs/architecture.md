@@ -71,7 +71,13 @@ it replays those strings, including the takeback, with snapshots enabled.
 Each submitted move is read at most once. Replay stops at the first invalid
 input or winner without inspecting later moves. The complete-game runner
 detects takebacks during its existing input validation pass.
-History verification still reconstructs the full tracking log.
+History verification still reconstructs the full tracking log. Takeback FENs
+and tracking entries form independent, immutable linked lists. Each history
+owns its cursors. Copies, verified histories and rewinds share earlier nodes.
+Only a snapshot for the caller materializes detached arrays. Restoring a
+previous turn validates the supplied takeback prefix separately, including
+its variant. The history test exercises an undo and replay at every eligible
+point in the recorded games and walks every tracking log back to its start.
 
 ## Automove
 

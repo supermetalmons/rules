@@ -6,12 +6,6 @@ export type VerboseTrackingEntity = {
   readonly events: readonly Event[];
 };
 
-type PreparedTakeback = {
-  readonly previousFen: string;
-  readonly takebackFens: string[];
-  readonly trackingEntries: VerboseTrackingEntity[];
-};
-
 type CompletedEventApplication = {
   readonly snapshotFen: () => string;
   readonly color: Color;
@@ -27,19 +21,35 @@ export type HistoryReplacement = {
   readonly verboseTrackingEnabled?: boolean;
 };
 
-function copyTrackingEntries(
-  entries: readonly VerboseTrackingEntity[],
-): VerboseTrackingEntity[] {
-  return entries.map((entry) => ({
-    fen: entry.fen,
-    color: entry.color,
-    events: entry.events.map(copyEvent),
-  }));
+type Cursor<T> = {
+  readonly value: T;
+  readonly previous: Cursor<T> | undefined;
+  readonly length: number;
+};
+
+function push<T>(previous: Cursor<T> | undefined, value: T): Cursor<T> {
+  return { value, previous, length: (previous?.length ?? 0) + 1 };
+}
+
+function snapshot<T>(cursor: Cursor<T> | undefined, copy: (value: T) => T): T[] {
+  const result = new Array<T>(cursor?.length ?? 0);
+  for (let node = cursor; node; node = node.previous) {
+    result[node.length - 1] = copy(node.value);
+  }
+  return result;
+}
+
+function copyEntry({
+  fen,
+  color,
+  events,
+}: VerboseTrackingEntity): VerboseTrackingEntity {
+  return { fen, color, events: events.map(copyEvent) };
 }
 
 export class GameHistory {
-  #takebackFens: string[] = [];
-  #trackingEntries: VerboseTrackingEntity[] = [];
+  #takebacks: Cursor<string> | undefined;
+  #tracking: Cursor<VerboseTrackingEntity> | undefined;
   #movesVerified = true;
   #verboseTrackingEnabled: boolean;
   #takebackTrackingEnabled = true;
@@ -49,11 +59,11 @@ export class GameHistory {
   }
 
   public get takebackFens(): readonly string[] {
-    return [...this.#takebackFens];
+    return snapshot(this.#takebacks, (fen) => fen);
   }
 
   public get trackingEntries(): readonly VerboseTrackingEntity[] {
-    return copyTrackingEntries(this.#trackingEntries);
+    return snapshot(this.#tracking, copyEntry);
   }
 
   public get movesVerified(): boolean {
@@ -70,8 +80,8 @@ export class GameHistory {
 
   public copy(): GameHistory {
     const history = new GameHistory(this.#verboseTrackingEnabled);
-    history.#takebackFens = [...this.#takebackFens];
-    history.#trackingEntries = copyTrackingEntries(this.#trackingEntries);
+    history.#takebacks = this.#takebacks;
+    history.#tracking = this.#tracking;
     history.#movesVerified = this.#movesVerified;
     history.#takebackTrackingEnabled = this.#takebackTrackingEnabled;
     return history;
@@ -85,91 +95,85 @@ export class GameHistory {
   }
 
   public resetForLoadedFen(): void {
-    this.#takebackFens = [];
-    this.#trackingEntries = [];
+    this.#takebacks = undefined;
+    this.#tracking = undefined;
     this.#movesVerified = false;
   }
 
   public replace(replacement: HistoryReplacement): void {
     if (replacement.takebackFens !== undefined) {
-      this.#takebackFens = [...replacement.takebackFens];
+      this.#takebacks = undefined;
+      for (const fen of replacement.takebackFens)
+        this.#takebacks = push(this.#takebacks, fen);
     }
     if (replacement.trackingEntries !== undefined) {
-      this.#trackingEntries = copyTrackingEntries(replacement.trackingEntries);
+      this.#tracking = undefined;
+      for (const entry of replacement.trackingEntries)
+        this.#tracking = push(this.#tracking, copyEntry(entry));
     }
-    if (replacement.movesVerified !== undefined) {
+    if (replacement.movesVerified !== undefined)
       this.#movesVerified = replacement.movesVerified;
-    }
     if (replacement.verboseTrackingEnabled !== undefined) {
       this.#verboseTrackingEnabled = replacement.verboseTrackingEnabled;
-      if (!replacement.verboseTrackingEnabled) {
-        this.#trackingEntries = [];
-      }
+      if (!this.#verboseTrackingEnabled) this.#tracking = undefined;
     }
   }
 
   public canTakeback(activeColor: Color, requestedColor: Color): boolean {
     return (
       this.#takebackTrackingEnabled &&
-      this.#takebackFens.length > 1 &&
+      !!this.#takebacks?.previous &&
       activeColor === requestedColor
     );
   }
 
   public takebackFen(activeColor: Color, requestedColor: Color): string | undefined {
     if (!this.canTakeback(activeColor, requestedColor)) return undefined;
-    return this.#takebackFens[this.#takebackFens.length - 2];
+    return this.#takebacks?.previous?.value;
   }
 
   public prepareTakeback(
     activeColor: Color,
     requestedColor: Color,
-  ): PreparedTakeback | undefined {
-    const previousFen = this.takebackFen(activeColor, requestedColor);
-    if (previousFen === undefined) return undefined;
-    return {
-      previousFen,
-      takebackFens: this.#takebackFens.slice(0, -1),
-      trackingEntries: copyTrackingEntries(this.#trackingEntries.slice(0, -1)),
-    };
+  ): GameHistory | undefined {
+    if (!this.canTakeback(activeColor, requestedColor)) return undefined;
+    const history = this.copy();
+    history.#takebacks = this.#takebacks?.previous;
+    history.#tracking = this.#tracking?.previous;
+    return history;
   }
 
-  public commitTakeback(prepared: PreparedTakeback): void {
-    this.#takebackFens = [...prepared.takebackFens];
-    this.#trackingEntries = copyTrackingEntries(prepared.trackingEntries);
+  public previousTracked() {
+    const previous = this.#tracking?.previous;
+    if (!previous) return undefined;
+    const history = new GameHistory(true);
+    history.#tracking = previous;
+    history.#movesVerified = this.#movesVerified;
+    return { fen: previous.value.fen, history };
   }
 
   public beginEventApplication(snapshotFen: () => string, color: Color): void {
-    if (!this.#takebackTrackingEnabled || this.#takebackFens.length !== 0) {
-      return;
-    }
-
+    if (!this.#takebackTrackingEnabled || this.#takebacks) return;
     const fen = snapshotFen();
-    this.#takebackFens.push(fen);
-    if (this.#verboseTrackingEnabled && this.#trackingEntries.length === 0) {
-      this.#trackingEntries.push({ fen, color, events: [] });
+    this.#takebacks = push(undefined, fen);
+    if (this.#verboseTrackingEnabled && !this.#tracking) {
+      this.#tracking = push(undefined, { fen, color, events: [] });
     }
   }
 
   public completeEventApplication(completed: CompletedEventApplication): void {
-    let capturedFen: string | undefined;
-    const snapshotFen = (): string => (capturedFen ??= completed.snapshotFen());
-
-    if (this.#takebackTrackingEnabled) {
-      if (completed.winner !== undefined) {
-        this.#takebackFens = [];
-      } else if (completed.turnAdvanced) {
-        this.#takebackFens = [snapshotFen()];
-      } else {
-        this.#takebackFens.push(snapshotFen());
-      }
-    }
-
+    const { color, events, winner, turnAdvanced } = completed;
+    if (winner !== undefined) this.#takebacks = undefined;
+    const takeback = this.#takebackTrackingEnabled && winner === undefined;
+    if (!takeback && !this.#verboseTrackingEnabled) return;
+    const fen = completed.snapshotFen();
+    if (takeback)
+      this.#takebacks = push(turnAdvanced ? undefined : this.#takebacks, fen);
     if (this.#verboseTrackingEnabled) {
-      this.#trackingEntries.push({
-        fen: snapshotFen(),
-        color: completed.color,
-        events: completed.events.map(copyEvent),
+      this.#tracking = push(this.#tracking, {
+        fen,
+        color,
+        events: events.map(copyEvent),
       });
     }
   }

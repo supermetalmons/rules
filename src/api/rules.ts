@@ -100,7 +100,7 @@ export class Game {
   }
 
   public get takebackFens(): readonly string[] {
-    return [...this.#engine.takebackFens];
+    return this.#engine.takebackFens;
   }
 
   public get trackingEntries(): readonly TrackingEntry[] {
@@ -198,11 +198,7 @@ export class Game {
       return false;
     }
 
-    this.#engine.replaceHistory({
-      takebackFens: verification.takebackFens,
-      trackingEntries: verification.verboseTrackingEntities,
-      movesVerified: true,
-    });
+    this.#engine.copyHistoryFrom(verification);
     return true;
   }
 
@@ -230,37 +226,8 @@ export function previousGame<T extends Game>(
   engine: MonsGame,
   takebackFens: readonly string[],
 ): T | undefined {
-  const trackingEntries = engine.verboseTrackingEntities;
-  if (trackingEntries.length <= 1) {
-    return undefined;
-  }
-
-  const tracking = trackingEntries.slice(0, -1);
-  const latest = tracking[tracking.length - 1];
-  if (latest === undefined) return undefined;
-  const restored = MonsGame.fromFen(latest.fen, true);
-  if (restored === undefined) return undefined;
-  const restoredTakebackIndex = takebackFens.lastIndexOf(latest.fen);
-  if (takebackFens.length > 0 && restoredTakebackIndex < 0) {
-    return undefined;
-  }
-  const restoredTakebackFens =
-    restoredTakebackIndex < 0 ? [] : takebackFens.slice(0, restoredTakebackIndex + 1);
-  if (
-    restoredTakebackFens.some((fen) => {
-      const historyGame = MonsGame.fromFen(fen, false);
-      return historyGame?.fen() !== fen || historyGame.variant() !== restored.variant();
-    })
-  ) {
-    return undefined;
-  }
-  restored.replaceHistory({
-    takebackFens: restoredTakebackFens,
-    trackingEntries: tracking,
-    verboseTrackingEnabled: true,
-    movesVerified: engine.isMovesVerified,
-  });
-  return new GameClass(restored);
+  const restored = engine.previousTurn(takebackFens);
+  return restored ? new GameClass(restored) : undefined;
 }
 
 function isColor(value: unknown): value is ColorValue {
