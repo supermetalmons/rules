@@ -1,0 +1,239 @@
+diff --git a/src/automove/moves.ts b/src/automove/moves.ts
+--- a/src/automove/moves.ts
++++ b/src/automove/moves.ts
+@@ -558,7 +558,8 @@
+   if (delivery + push + step < need) return 0;
+   const spareSteps = drainer >= 0 && steps > u8(POOL_DISTANCE, drainer);
+   const seekPickup = actions && need === 1 && !carry && target < 0 && spareSteps;
+-  const boostCarrier = actions && carry && need === 2;
++  const boostCarrier =
++    actions && carry && (actions === 1 || target < 0 || carry !== active + 1);
+   const runner = push + step >= need ? spirit : drainer;
+   const pool = target >= 0 ? u8(NEAREST_POOL, target) : -1;
+   const blocked = pool >= 0 && isEnemyAwakeMon(u16(position.cells, pool), active);
+@@ -575,7 +576,12 @@
+       if (type === MOVE_MON) {
+         const kind = cellMonKind(u16(position.cells, from));
+         const attacker = kind === KIND_DEMON || kind === KIND_MYSTIC;
+-        if (from === drainer && boostCarrier && chebyshev(to, spirit) === 2)
++        if (
++          from === drainer &&
++          boostCarrier &&
++          need === 2 &&
++          chebyshev(to, spirit) === 2
++        )
+           key += 1 << 16;
+         if (blocked && attacker && chebyshev(to, pool) === 2) {
+           key = 1 << 17;
+@@ -621,7 +627,7 @@
+             chebyshev(dest, drainer) === 1;
+           if (
+             to === target ||
+-            (to === drainer && carry) ||
++            (to === drainer && boostCarrier) ||
+             dest === drainer ||
+             exchange
+           )
+diff --git a/src/automove/pool-finishes.ts b/src/automove/pool-finishes.ts
+--- a/src/automove/pool-finishes.ts
++++ b/src/automove/pool-finishes.ts
+@@ -95,21 +95,17 @@
+   );
+ }
+
+-function routeBlocker(
+-  position: FastPosition,
+-  drainer: number,
+-  pool: number,
+-  trip: number,
+-) {
++function routeBlocker(position: FastPosition, from: number, goal: number) {
+   const { cells, monLocations, active } = position;
+-  if (walkDistance(position, drainer, pool, trip) === trip) return -1;
++  const trip = chebyshev(from, goal);
++  if (walkDistance(position, from, goal, trip) === trip) return -1;
+   let target = -1;
+   let nearest = Infinity;
+   for (let id = active ^ 1; id < monLocations.length; id += COLOR_COUNT) {
+     const at = i32(monLocations, id);
+     if (at < 0 || !isEnemyAwakeMon(u16(cells, at), active)) continue;
+-    const distance = chebyshev(at, pool);
+-    if (distance < nearest && chebyshev(drainer, at) + distance === trip) {
++    const distance = chebyshev(at, goal);
++    if (distance < nearest && chebyshev(from, at) + distance === trip) {
+       target = at;
+       nearest = distance;
+     }
+@@ -137,24 +133,28 @@
+   pool: number,
+ ): number {
+   const { active, cells, monLocations, manaCount, manaIndices } = position;
+-  const need =
+-    TARGET_SCORE - (active === 0 ? position.whiteScore : position.blackScore);
++  const need = TARGET_SCORE - (active ? position.blackScore : position.whiteScore);
+   const steps = MONS_MOVES_PER_TURN - position.monsMoves;
+   const spirit = i32(monLocations, monId(KIND_SPIRIT, active));
+   const drainer = i32(monLocations, monId(KIND_DRAINER, active));
+   const potion = steps > 0 && spirit >= 0 ? reachablePotion(position, steps) : -1;
+   const poolCell = u16(cells, pool);
+   const occupied = isEnemyAwakeMon(poolCell, active);
+-  const bombThenPush = occupied && canUseAction(position);
++  const action = canUseAction(position);
++  const bombThenPush = occupied && action;
+   const pushes =
+     spiritActions(position, active, spirit, Number(potion >= 0)) ||
+-    Number(canUseAction(position) && cellConsumable(u16(cells, spirit)) === CONS_BOMB);
++    Number(action && cellConsumable(u16(cells, spirit)) === CONS_BOMB);
+   const maxTrip = steps + 2 * pushes;
+   const cell = u16(cells, drainer);
+   const held = cellMana(cell);
++  const twoPointRelay = !held && need === 2 && pushes > 1;
+   const canStep = canMoveManaForCounts(position.firstTurn, position.manaMoves);
+-  const canDrop = canStep && held === active + 1 && need > 1;
++  const stepAfterSwap = canStep && held === active + 1;
++  const canDrop = stepAfterSwap && need > 1;
+   const poolSteps = drainer < 0 ? Infinity : chebyshev(drainer, pool);
++  const swapToScore =
++    stepAfterSwap && poolSteps <= 2 && occupied && manaMoveAllowed(position, pool);
+   const canReturn = held && !canDrop && poolSteps + 2 <= steps;
+   const ready = drainer >= 0 && (held !== 0 || cellCooldown(cell) === 0);
+   let route = held && poolSteps <= steps + pushes ? pool : -1;
+@@ -189,7 +189,7 @@
+         mana !== MANA_SUPER &&
+         (!own || distance > pushes) &&
+         walk + distance <= steps &&
+-        canUseAction(position);
++        action;
+       const assist = need === 1 && potion >= 0 && distance === 2;
+       if (release || (own && (distance === 1 || assist))) carrier = index;
+       if (!release) walk = Infinity;
+@@ -224,11 +224,13 @@
+     const setup = trip > steps + pushes ? Math.abs(reach - 2) : 0;
+     if (!reserved && poolSteps <= steps + pushes && trip + setup <= maxTrip) {
+       const value = Math.min(need, points);
+-      const relativeCost = trip * routePoints - tripCost * value;
++      const pointGap = routePoints - value;
++      const cost = trip * routePoints - tripCost * value;
++      const relativeCost = twoPointRelay && pointGap ? pointGap : cost;
+       const exchangeFirst = !held && step && need > 1 && poolSteps === 1;
+       const offset = chebyshev(index, center) - chebyshev(route, center);
+       const preference =
+-        routePoints - value ||
++        pointGap ||
+         Number(canDrop && step && route === pool && pushes > 1 && distance === 2) ||
+         (!held && need > 2 && trip + 2 <= steps
+           ? chebyshev(route, pool) - distance
+@@ -257,6 +259,10 @@
+     }
+   }
+   if ((route < 0 && pushTarget < 0) || available < need) return 0;
++  if (twoPointRelay && routePoints === 2 && tripCost > steps && pushPoints < need) {
++    pushTarget = -1;
++    pushPoints = 0;
++  }
+   // A swap can leave the carried mana one regular step from scoring.
+   // Otherwise each extra Drainer delivery needs a trip out from a pool and back.
+   const scores = Math.ceil(need / 2);
+@@ -274,6 +280,7 @@
+     route = -1;
+     pushTarget = carrier;
+   }
++  const pushDistance = pushTarget < 0 ? Infinity : chebyshev(pushTarget, pool);
+   const open = pushTarget >= 0 && manaMoveAllowed(position, pool);
+   if (adjacentStep && canDrop && poolSteps <= steps && occupied) {
+     route = pool;
+@@ -284,22 +291,16 @@
+   const canClear = deliveryWins && tripCost < steps;
+   let target = held && deliveryWins ? -1 : carrier;
+   if (!open && occupied) target = pool;
+-  if (target < 0 && canClear) target = routeBlocker(position, drainer, pool, tripCost);
+-  const stepReady = open && pushPoints === 1 && chebyshev(pushTarget, pool) === 1;
++  if (target < 0 && canClear) target = routeBlocker(position, drainer, pool);
++  const stepReady = open && pushPoints === 1 && pushDistance === 1;
+   if (need > 1 && route < 0 && stepReady && carrier !== pushTarget)
+     return generateFinishes(position, moves, keys);
+-  if (
+-    drainer === pool &&
+-    adjacentStep &&
+-    pushTarget >= 0 &&
+-    chebyshev(pushTarget, pool) === 2
+-  )
+-    target = routeBlocker(position, drainer, pushTarget, 2);
++  if (drainer === pool && adjacentStep && pushDistance === 2)
++    target = routeBlocker(position, drainer, pushTarget);
+   const needsAttack = target >= 0;
+   const clearPoolExit =
+     pushes > 0 &&
+-    pushTarget >= 0 &&
+-    chebyshev(pushTarget, pool) === 1 &&
++    pushDistance === 1 &&
+     cellOccupancy(poolCell) === OCC_MON &&
+     cellMonColor(poolCell) === active;
+   const guard =
+@@ -315,13 +316,13 @@
+     guard < 0 &&
+     mystic >= 0 &&
+     !cellCooldown(u16(cells, mystic)) &&
+-    canUseAction(position) &&
++    action &&
+     chebyshev(mystic, firingSquare) < attackLimit;
+   const assist = need > 1 && pushPoints < need && (!needsAttack || pushes > 1);
+   const multiPush = pushes > 1 && pushTarget >= 0;
+   const blockedPool =
+     multiPush && cells[pool] !== 0 && chebyshev(spirit, pool) === steps + 2;
+-  const sparePush = blockedPool && chebyshev(pushTarget, pool) < pushes;
++  const sparePush = blockedPool && pushDistance < pushes;
+   const boostPickup = !needsAttack && (!held || (canDrop && route !== pool));
+   const reservePushes =
+     multiPush &&
+@@ -370,8 +371,7 @@
+     potion >= 0 &&
+     pushes &&
+     pushTarget >= 0 &&
+-    (chebyshev(pushTarget, pool) >= pushes + manaStep ||
+-      (bombThenPush && pushPoints >= need));
++    (pushDistance >= pushes + manaStep || (bombThenPush && pushPoints >= need));
+   if (clearShot && cellMana(u16(cells, firingSquare))) route = firingSquare;
+   const routeDistance = route < 0 ? Infinity : chebyshev(drainer, route);
+   let openRoute: boolean | undefined;
+@@ -385,8 +385,7 @@
+     let key = i32(keys, i);
+     if (held && type === MOVE_MON && from === drainer && to === pool) {
+       if (exchange >= 0) key = 1;
+-      else if (canDrop && multiPush && steps > 1 && chebyshev(pushTarget, pool) === 2)
+-        key += 1 << 12;
++      else if (canDrop && multiPush && steps > 1 && pushDistance === 2) key += 1 << 12;
+     } else if (key < SCORE_KEY) {
+       const targetCell = u16(cells, to);
+       const mana = cellMana(targetCell);
+@@ -449,6 +448,7 @@
+             key = 95_000 - remaining;
+           else if (held && mana) {
+             const swap = !canDrop && mana === active + 1;
++            if (swapToScore) key += 95_000;
+             if (swap && poolSteps === 1 && steps >= 4 && need > 2 && distance === 2)
+               key = SCORE_KEY + (1 << 20);
+             else if (swap && relayCarrier) key += 80_000;
+@@ -486,10 +486,9 @@
+           if (multiPush && from === spirit && chebyshev(to, pushTarget) === 2)
+             key += 64;
+         } else if (from === spirit && pushes) {
+-          key =
+-            spiritPriority -
+-            Math.abs(chebyshev(to, aim) - 2) * 128 -
+-            chebyshev(to, pool) * 32;
++          const reach = chebyshev(to, aim);
++          if (route < 0 && approach >= steps && reach > steps + 1) continue;
++          key = spiritPriority - Math.abs(reach - 2) * 128 - chebyshev(to, pool) * 32;
+           if (blockedPool || (route < 0 && multiPush)) {
+             key -= Math.abs((to % BOARD_SIZE) - (pool % BOARD_SIZE));
+             key -= Math.abs(
+@@ -587,7 +586,7 @@
+           const clears =
+             route < 0 &&
+             !cells[pool] &&
+-            chebyshev(pushTarget, pool) < pushes &&
++            pushDistance < pushes &&
+             isEnemyAwakeMon(targetCell, active);
+           key = (clears ? 85_000 : 15_000) + distance;
+         } else continue;

@@ -8,17 +8,22 @@ import { Worker, isMainThread, parentPort, workerData } from "node:worker_thread
 const { values } = parseArgs({
   options: {
     baseline: { type: "string" },
+    "baseline-mode": { type: "string" },
     candidate: { type: "string", default: "dist/mons-rules.js" },
     mode: { type: "string" },
     offset: { type: "string", default: "0" },
     pairs: { type: "string", default: "12" },
     workers: { type: "string", default: "1" },
     fixed: { type: "boolean", default: false },
+    openings: { type: "boolean", default: false },
   },
 });
 const { baseline, candidate, mode, fixed } = values;
+const against = values["baseline-mode"] ?? mode;
+const modes = ["fast", "normal", "pro"];
 assert(baseline, "Supply --baseline with the reference bundle path");
-assert(["fast", "normal", "pro"].includes(mode), "Supply --mode fast, normal or pro");
+assert(modes.includes(mode), "Supply --mode fast, normal or pro");
+assert(modes.includes(against), "Supply --baseline-mode fast, normal or pro");
 const offset = Number(values.offset);
 const pairs = Number(values.pairs);
 const workers = Number(values.workers);
@@ -61,14 +66,37 @@ function starts(Game) {
   return [...positions].sort((a, b) => a[1].localeCompare(b[1])).map(([fen]) => fen);
 }
 
-function play(engines, fen, color) {
+function openings({ Game, GameVariant }) {
+  const positions = new Set();
+  for (const variant of Object.values(GameVariant)) {
+    const root = new Game({ variant });
+    positions.add(root.toFen());
+    const starts = root.preview([]);
+    assert.equal(starts.kind, "awaiting-start");
+    for (const position of starts.positions) {
+      const first = { kind: "position", position };
+      const choices = root.preview([first]);
+      assert.equal(choices.kind, "awaiting-input");
+      for (const { input } of choices.options) {
+        const game = new Game({ variant });
+        assert.equal(game.play([first, input]).kind, "complete");
+        positions.add(game.toFen());
+      }
+    }
+  }
+  return [...positions];
+}
+
+function play(engines, fen, color, index) {
   const games = engines.map(({ Game }) => Game.fromFen(fen));
   const moves = [];
+  const limit = against === mode ? 350 : 1_400;
   while (!games[0].winner) {
-    assert(moves.length < 350, "Unfinished game");
-    const mover = games[0].activeColor === color ? games[1] : games[0];
+    assert(moves.length < limit, `Unfinished game at start ${index} as ${color}`);
+    const candidateMoves = games[0].activeColor === color;
+    const mover = candidateMoves ? games[1] : games[0];
     const before = mover.toFen();
-    const suggestion = mover.suggestMove(mode);
+    const suggestion = mover.suggestMove(candidateMoves ? mode : against);
     assert.equal(mover.toFen(), before);
     assert(suggestion, "Missing suggestion");
     const { inputs, events, inputFen } = suggestion;
@@ -86,8 +114,9 @@ function play(engines, fen, color) {
 if (isMainThread) {
   const reference = snapshot(baseline);
   const challenger = snapshot(candidate);
-  const { Game } = await import(reference.url);
-  const positions = starts(Game).slice(offset, offset + pairs);
+  const rules = await import(reference.url);
+  const pool = values.openings ? openings(rules) : starts(rules.Game);
+  const positions = pool.slice(offset, offset + pairs);
   assert.equal(positions.length, pairs, "Requested range exceeds available positions");
   const outcomes = [0, 0, 0];
   let plies = 0;
@@ -119,7 +148,9 @@ if (isMainThread) {
       baseline: reference.hash,
       candidate: challenger.hash,
       mode,
+      ...(against !== mode && { against }),
       fixed,
+      ...(values.openings && { openings: true }),
       offset,
       pairs,
       workers,
@@ -136,7 +167,7 @@ if (isMainThread) {
   const engines = await Promise.all(workerData.bundles.map((url) => import(url)));
   for (const { fen, index } of workerData.batch) {
     const colors = index % 2 === 0 ? ["black", "white"] : ["white", "black"];
-    const games = colors.map((color) => play(engines, fen, color));
+    const games = colors.map((color) => play(engines, fen, color, index));
     parentPort.postMessage({ index, games });
   }
 }

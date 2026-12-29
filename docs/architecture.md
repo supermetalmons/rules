@@ -116,34 +116,187 @@ of mon steps, then considers setup moves such as spending a potion for
 another push or clearing a pool. Each shorter pass gets 16 units, the
 full-movement pass gets 128, and the rest are reserved for setups. Fixed
 allowances keep earlier passes from consuming the work needed to find the
-same continuation on the next call.
+same continuation on the next call. The direct search counts a second
+delivery when the Drainer can deliver its load, collect another mana and
+return to the same pool within the remaining steps.
 
-Next, each pool gets a separate pass of up to 768 units. Each pass estimates
-the points in reach across all pools and counts each mana once. A Drainer
-delivery at one pool can combine with a Spirit assist at another. The search
-allows for the return trip from a pool when multiple deliveries are needed.
-It ranks Drainer routes by steps per point needed. Ties favor more points,
+Next, each pool gets an initial pass of up to 768 units. A move usually
+gets a quarter of the remaining work. A later Spirit step tied for
+first place gets a third. The first move gets half with two or more
+potions, or with one potion for a Spirit step at or above the tactical
+priority threshold. The single-potion extension does not apply to an
+opponent's reply when one point would win.
+
+At the root, after a mon has moved and with a potion available, the
+leading move gets three quarters if it advances a two-point load or
+is a high-priority Spirit step. If the Drainer holds friendly mana
+and two points are needed, the leading Spirit step still gets half.
+This keeps alternatives open for a boost followed by a mana exchange.
+Each allowance has a minimum of 16 units when available. The last
+candidate can use the rest.
+
+If no pool yields a win, the search can revisit one pool where a first
+move reached its individual allowance. It chooses the one that used the
+least work and starts a fresh set of visited positions. The retry divides
+work between the second moves instead, giving a promising first move
+more time to explore different continuations. On the current turn it can
+use the remaining work from all four passes, up to 3,072 units in total
+including the first passes.
+When checking an opponent's reply, the search usually retries with
+whatever remains of that pool's 768 units. If the opponent needs three
+points or fewer, a two-point delivery and a regular mana step could win.
+In that case the retry can use up to 768 units from the remaining work
+across all four pools. When the defender has spent all mon steps and
+the regular action, an opponent with potions can have many possible
+replies. In this situation Fast limits the extended retry to 128
+units per opponent potion, capped at 768. It can always use whatever
+remains of that pool's initial allowance. Normal and Pro retain the
+full retry allowance. All four pools and
+the retry together still have at most 3,072 units. The follow-up
+search has no retry. The global work limit and deadline apply throughout.
+
+Each pass estimates the points in reach across all pools and counts
+each mana once. A Drainer delivery at one pool can combine with a Spirit
+assist at another. The search allows for the return trip from a pool
+when multiple deliveries are needed. It normally ranks Drainer routes
+by steps per point needed. Ties favor more points,
 then usually a pickup near the midpoint between the Drainer and pool,
 then a shorter walk to the pickup. When three or more points are needed,
 it reserves friendly mana that can score with a single regular step.
+
+With two points left to win and two available Spirit pushes, the search
+favors a reachable two-point pickup for a Drainer that is empty or
+carrying only one point. The Spirit can pass that mana twice to the
+Drainer or boost the Drainer to the exchange and back. When this delivery
+requires help, the search saves the pushes for that route. It keeps a
+two-point push available when a regular step can supply a third point.
+If the Drainer holds a one-point mana, the setup search can split
+the pushes between the carrier and a second mana. The regular step
+can then complete the second score. When a two-point pickup needs help
+and the Spirit is already in range, the Drainer can approach first and
+save the pushes for the loaded part of the journey. The search also
+favors approaching a winning pickup two squares away when the pool
+is beyond walking range and the Spirit can help with multiple pushes.
+If the Spirit is already in range to boost the Drainer, the search keeps
+that boost available before the walk.
+With a one-point load the Spirit can assist a second one-point mana
+if the combined walk fits.
+If that mana can score with the regular step, the carrier can walk
+straight to the pool without waiting for the Spirit.
+
+When that second mana is two squares from the pool and is also the
+Drainer's target, leaving the Spirit base first can make the assist possible.
+If the two walks cannot both fit, the Spirit can approach first and
+boost the loaded Drainer. With three points left to score and one
+regular step ready, the search favors a Spirit square in range of both
+a two-point pickup and the empty Drainer. That position allows two
+successive passes. A Spirit can also push the opposing carrier onto
+another friendly mana, then push the dropped point toward a pool.
+If the opposing carrier holds a two-point load next to an empty,
+awake Drainer, the Spirit can force an exchange with loose mana. A
+second push passes the dropped load to the Drainer. The search favors
+this when the Drainer can reach the pool and two points suffice or a
+regular step can add the third point. The Spirit can also force an
+opposing carrier to swap supermana for adjacent mana. That leaves
+the supermana available for a walking pickup. When the friendly Drainer
+holds one point and three are needed, the search also considers an
+exchange followed by a second push toward the Drainer. The Drainer can
+trade up to two points and the regular mana step can supply the third.
+
+The search favors trading a two-point load for friendly mana to set up
+two separate points only when another loose mana has a legal scoring
+step. Mana beside a blocked pool and the pickup itself cannot supply
+that step. An empty Drainer on a pool can still accept mana.
 
 A Drainer beside a pool can exchange friendly mana, deliver the replacement,
 then score the dropped mana with a regular move. To set up this exchange
 with two pickups, it favors collecting the mana farther from the midpoint
 first. The Spirit can boost the carrier or bring the replacement closer.
+It can also push loose mana off the carrier's shortest path. When a push
+can win immediately, a nearby ally can move aside to let the Spirit approach.
+Moving a carrier into range earns a boost bonus only if the Spirit is
+already off its base. When a Spirit route can supply the two points
+needed, the bonus still applies to a one-point load. For a two-point
+load, the Spirit route takes priority. With four or more points needed,
+the search favors walking a load into the pool to save pushes for the
+next score. It prioritizes a Spirit approach when another regular mana
+step is ready and multiple pushes or a short delivery can help.
+With two pushes available, the Spirit can bring a replacement from four
+squares away while the Drainer waits beside the pool. For a series of
+three or more pushes that needs the full reach of the Spirit, the search
+favors an approach that keeps the last push in range as well as the first.
+
+When the opposing Drainer carries two points, the search first checks
+whether the Spirit can push it to the pool with the available actions
+and steps. If so, it favors the push over attacking to release the mana.
+An Angel guarding the carrier also makes the search keep a route already
+worth enough to win. A Drainer already carrying two points keeps its
+delivery route when it can win directly or a nearby mana can supply
+the third point with a regular step. If the Drainer needs to score
+alongside a Spirit push and approaching the carrier would cost too many
+steps, the Spirit can help a loose mana reach the pool.
+
+An opposing Drainer on a pool can block a delivery while still accepting
+loose mana. When the carrier holds friendly mana within two squares of
+such a pool and still has its regular step, the search prioritizes an
+exchange. The dropped mana can move straight in from an adjacent square
+or get a Spirit assist from two squares away.
+
+For a relay, the Drainer aims for a square exactly two squares from
+the Spirit. The search still favors a pass when it brings a pickup
+within walking distance, and favors an exchange only if the remaining
+steps and pushes can cover the trip. If a regular step can score one
+point, two Spirit pushes can deliver another friendly mana from two
+squares away. With a spare push the Spirit can set up the approach to a
+blocked pool while keeping an action to clear it.
+
 Trading one two-point mana for another on the chosen route keeps its
 priority. After scoring, the search usually considers all pools together.
 It keeps looking at the same pool if the opposing Drainer beside it still
 holds friendly mana that an attack or Spirit exchange could release, or
 if the Drainer scores there and the Spirit can still push twice toward
-the same pool.
+the same pool. After scoring at another pool, the search keeps its
+original target if the opposing carrier is two or more squares away
+from it and the remaining Spirit pushes can cover that distance.
 When a second friendly mana is two squares away, walking the first point
 home can save both actions for that second delivery.
+With a two-point load, four steps and a separate regular move, the
+Drainer can also swap twice. The first exchange leaves the two-point mana
+beside the pool. The Drainer carries friendly mana next to the pool, swaps
+back and delivers, leaving the regular move to score the last point.
+An awake opponent on the pool cancels this double-swap bonus so an
+attack can clear the pool first.
+When both a delivery and a push are needed at the same pool, sending
+the opposing Drainer in first can block the delivery. The search
+favors bringing the loaded Drainer closer if both walks fit. It can
+do the same while waiting for an ally to vacate the pool.
 
 The search checks for a clear shortest path when ranking carrier steps
-toward a pool or a replacement pickup. It can move an ally out of the
-way or use a spare step to line up an attack on a blocker. When the
-Drainer already carries enough points to win, the search looks for a
+toward a pool or a replacement pickup. This includes the outward trip
+when the Drainer starts on a pool. To score one point, a waiting Drainer
+can have the Spirit bring a pickup closer before attacking a blocker.
+When every step is needed for a direct delivery to an empty pool,
+the carrier can keep its load instead of seeking another pickup.
+If one point wins and the shortest walk is blocked, the carrier can
+step sideways into Spirit range. The search favors this move when a
+push can make up the step and the new route is clear.
+
+The search considers moving an ally off a one-step detour only if
+both the extra step and the move to clear the way fit.
+It can also use a spare step to line up an attack on a blocker. A Demon
+can attack to clear its own square or move into position while the
+Drainer still has to leave its attack lane. The search can also clear the
+Mystic's firing square or open a short detour around the blocked route.
+When an opponent blocks the pool, picking up the winning mana can
+free an attack square at the same time.
+Before redirecting a Drainer to pick up mana on the firing square, it
+checks for a walk around any obstacles and budgets both mons' walks
+and the delivery. A swap on the diagonal can
+block the shortest path back to the pool. If a single point wins, the
+Drainer can leave friendly mana at the entrance for the regular step
+and move aside for the Mystic. When the Spirit can reach the occupied
+pool, the Drainer can clear the same diagonal for a push.
+When the Drainer already carries enough points to win, the search looks for a
 blocker on its route before targeting another carrier. A Spirit can push
 a guarded occupant directly. Pushing the guard only gets the same priority
 when the Spirit has a second push available. If an ally cannot leave the
@@ -153,8 +306,19 @@ away before the final mana step.
 Among equally valuable Spirit targets the search favors one already in
 range, but a blocked pool or a nearby opposing carrier can make a shorter
 push preferable. The Drainer and Spirit share a movement budget.
+When the Spirit has just enough movement to reach the target and no
+Drainer route remains, the search can skip Spirit steps that leave the
+target out of range. It keeps those steps when multiple two-point
+targets are in reach, or when one point wins and there are several
+targets of either value. When a potion pickup is needed, the
+Spirit can make an assist before leaving its current square.
 If walking to the pickup and pool would leave too few steps for
 the Spirit to reach a separate push, the search can try the Spirit first.
+When the two mons aim at the same one-point pickup and both walks fit,
+the Spirit can approach first to open a second scoring route.
+It can also move mana out of the carrier's way if there are enough
+actions left to boost the carrier home. When checking for a spare action
+to clear a path, the search counts only potions already collected.
 A carrier can walk to save a Spirit action when that leaves enough
 movement for the next assist. If the carrier already holds enough points
 to win and needs a boost, the search saves it before considering a push
@@ -166,9 +330,23 @@ Spirit's approach. It checks for another mana that could win with fewer
 pushes before spending that step. Potion detours must leave enough movement
 to get into range for both the first and last pushes. A Spirit that spent
 its action can prioritize an immediate potion pickup over a bomb. Only
-playing the pickup grants the extra action. The search charges every
-simulated move to the shared budget, stops at a turn change and requires
-a win by the original player.
+playing the pickup grants the extra action. A Spirit with its action
+available can collect and throw a bomb to clear the pool, then push mana
+into it. Throwing an existing bomb at another target can also free the
+Spirit to act. The search charges every simulated move to the shared
+budget, stops at a turn change and requires a win by the original player.
+
+When two points would win, loose friendly mana beside another pool can
+supply the final point. The search can spend a spare mon step to move an
+ally off that pool. If an opposing carrier can drop the other point within
+walking distance, the search prefers that route over one that needs a
+boost. The Spirit can then spend its action on the exchange.
+When one point wins, mana is two steps from a pool and the Spirit has
+a single push, the search checks the landing squares for an assist.
+If they are blocked and the Drainer can make the trip, the search
+favors the delivery. If the Drainer has time to leave a nearby pool,
+it can walk out to receive a Spirit pass and bring the mana back. Longer
+combinations can open a blocked square with an earlier score.
 
 ### Planning complete turns
 
@@ -191,47 +369,150 @@ and replies the search normally compares.
 | Normal |       68 |            44 |         14 |                2 |              7 |
 | Pro    |      188 |            92 |         52 |                3 |             22 |
 
-The planner values a centrally placed, awake Angel that can protect a
-Drainer on either flank. The bonus per square toward the center falls from
-1,900 at 0–0 to 300 when either player reaches four points. To try different
-plans, the search groups multi-move turn endings by evaluation, keeping the
-best in each band of 160 units in Fast and Normal or 52 in Pro.
+The planner evaluates setup while the combined score is below three.
+After that, it uses setup only if the player still has the regular action
+and both players have fewer than four points. This decision applies to the
+whole search for one suggestion. There are two exceptions. With four
+or more steps left and both Drainers recovering, the search prioritizes
+tactics. It does the same when both players are within two points of
+winning, the opposing Drainer is within two steps of a pool, and
+the active Drainer is recovering or the active side can spend a potion
+against a loaded opposing Drainer.
+
+After the opening turn, when both Drainers are present, setup searches
+spread the work across more plans and sample fewer replies per plan.
+Every plan still faces the separate search for a winning reply.
+
+| Setup mode | Own beam | Initial plans | Reply beam | Replies per turn | Follow-up beam |
+| ---------- | -------: | ------------: | ---------: | ---------------: | -------------: |
+| Fast       |       32 |            32 |          6 |                1 |              5 |
+| Normal     |       72 |            50 |         18 |                1 |             10 |
+| Pro        |      198 |            98 |         58 |                2 |             27 |
+
+In ordinary play, the planner rewards an awake Angel near the center.
+The bonus per square falls from 1,900 at 0–0 to 300 when either player
+reaches four points. In setup searches with both Drainers present, the
+planner changes how it evaluates a handoff. It keeps 44% of the tactical
+evaluation and 20% of the Angel bonus. It then compares the two sides'
+scores, carried mana, development and shortest trips for one and two
+points. The trip estimate adds the distance to a pickup and the distance
+from there to a pool, up to 12 squares. Loose friendly mana gains value
+near home and near a pool. An opponent blocking the pool reduces that
+value within two squares. For an unfinished turn, Fast gives this
+evaluation 45% of the weight and Pro gives it 35%. Normal uses it at
+handoff only.
+
+The setup search also compares supplies. The bonuses depend on whether
+the planner is still building the turn or evaluating the handoff.
+
+| Advantage                         | During turn | At handoff |
+| --------------------------------- | ----------: | ---------: |
+| Each potion                       |       8,300 |      7,800 |
+| Each held bomb                    |       4,100 |      5,250 |
+| Each step closer to a free pickup |       1,300 |        900 |
+
+For each unclaimed pickup the search compares the nearest awake mon of
+each color. Distances beyond five steps count as six. This estimate
+ignores obstacles and follows pickups that the Spirit moves. When one
+Drainer is absent, the planner retains the during-turn values at handoff.
+
+While a turn is still in progress, the planner gives 2,000 for retaining
+the regular action and rewards the best available attack on an Angel,
+Spirit or Drainer. It checks for an open attack square within the remaining
+movement and gives the greatest weight to a carrier. With enough actions,
+it also considers an attack against a guarding Angel followed by a strike
+on the carrier. It keeps a direct bomb attack available in that comparison.
+The estimate can miss obstacles along the route or underestimate the cost
+of lining up both attacks. At handoff only the resulting position counts.
+The tactical search and the passes that look for immediate wins use their
+original evaluation.
+
+During setup, the search groups unfinished plans in bands of 45 evaluation
+units after the first move. It skips this grouping when the Drainer already
+carries mana and its side has at least two points. In that situation, moves
+with similar scores can enable different combinations of deliveries. The
+search groups completed multi-move plans in bands of 240 units. With
+the setup widths in the second table, it also groups unfinished replies
+and follow-ups in bands of 45. Other completed turns use bands of 160
+units in Fast and Normal or 52 in Pro.
 
 The planner keeps extra completed turns up to the width of its own beam.
 When only one move remains, it keeps every generated choice. A second
 list saves alternatives that lost a score comparison within a band but
 started with a different move. It keeps at most one per first move and
-band, with the same size limit as the main list. The planner checks the
-main list first. If every initial plan loses, it keeps checking until a
-plan survives, both lists run out or the search hits its budget.
+band, with the same size limit as the main list. During setup, the planner
+orders both lists together. For each earlier plan that starts with the
+same move, a plan loses 1,800 units of ordering priority. This changes
+which plans get checked first and leaves their evaluation unchanged.
+Outside setup the main list comes first. If every initial plan loses,
+the planner keeps checking until a plan survives, both lists run out or
+the search hits its budget.
 
 Before searching a reply or follow-up, the planner checks for a win in that
-turn with up to 96 units each for direct routes and setups. Each pool gets
-up to 768 units for the opponent's reply, regardless of the length of the
-original plan, and 96 for the follow-up. When a pool check finds a winning
-reply, subsequent replies try that pool first. The search resets this
-ordering for each suggestion. A winning reply rules out the plan. For
+turn with up to 96 units each for direct routes and setups. Each initial
+pool pass gets up to 768 units for the opponent's reply and 96 for the
+follow-up. When a pool check finds a winning
+reply, subsequent replies try that pool first. When another plan reaches
+handoff after multiple inputs, the search first tries the most recent
+winning reply on a copy of that position. Each input costs one work unit
+and must still be legal. Only an actual win before the turn changes can
+rule out a plan this way. If the line breaks, the regular reply search
+runs. Both the saved line and pool preference reset on each suggestion. For
 each remaining plan the search takes the worst sampled reply. It weights
 the positions after the original turn, the reply and the best follow-up
 at 18%, 42% and 40%, respectively, from the original player's perspective.
-A later win depends on which replies were sampled, so its contribution
-is capped below the terminal band.
+A later win depends on which replies were sampled. The planner caps
+the follow-up at 50,000 during setup and 85,000 otherwise.
 
-If every retained plan loses, the planner tries to interrupt the scoring
-route. With one to three mon steps left and the regular action spent, it
-first tries walking and then moving mana. It considers each first step,
-favoring pickups and squares beside loose mana. Swapping identical mana
-earns a pickup bonus only if the swap leaves the loose mana farther from
-a pool. The planner checks moves of the mana nearest a pool first,
-preserving generation order at equal distances. With multiple steps it
-also favors blocking a pool, its entrance or an opposing Drainer or
-Spirit. If the opposing Drainer is on a pool, the search looks for a
+If every retained plan loses, the planner tries two defensive searches.
+With the regular action available, it checks threats first. With that
+action spent, it checks movement first.
+
+The movement search can combine a walk, an action and a final mana move.
+It favors pickups and squares beside loose mana. With at least two mon
+steps left, it also favors interrupting moves on the last winning reply. Fast uses this hint when the regular action
+remains. When the opponent needs two points and has no potions, Fast
+can give up this ordering bonus to explore other Spirit defenses. It
+does so when the tactical choice would boost a loaded Drainer or move
+the Spirit while an empty opposing Drainer is beside a pool. Normal
+and Pro use the bonus even after spending the regular action.
+Swapping identical mana earns a pickup bonus only if the swap leaves the
+loose mana farther from a pool. The planner checks moves of the mana
+nearest a pool first, preserving generation order at equal distances.
+With multiple steps it also favors blocking a pool, its entrance or an
+opposing Drainer or Spirit. If the opposing Drainer is on a pool, the search looks for a
 block on the square where a push could bring mana within two steps.
-It keeps up to the mode's own beam width of positions after each
-subsequent step.
 
-If that pass finds no defense or does not apply, a beam of four positions
-looks for attacks on the opposing Spirit and Drainer, including attacks
+With the regular action spent and no mon steps left, the planner has
+already checked the immediate handoffs. Otherwise the movement search
+uses the following limits after the first step.
+
+- Fast checks one to three remaining steps after spending the action.
+  This movement pass concentrates on mon steps and the regular mana
+  step. The threat search still considers potion actions.
+  With the action available, it checks the last step or action, and
+  longer combinations when the Drainer is away from the pool and a mon
+  has moved. If both Drainers are recovering, it can check a full walk
+  from the start of the turn to intercept the opponent's next delivery.
+  The width is 256 with at most two steps left. For longer
+  combinations it is normally 96 with the action and the usual beam
+  width without it. With four steps and the regular action available,
+  Fast can narrow the width to eight to leave time for a tactical defense.
+  This requires an awake Spirit and an awake Drainer without mana. It
+  applies when the Spirit is within four squares of a guarded carrier
+  three or four steps from a pool, or within three squares of a recovering
+  enemy Drainer. If the Spirit is already at push distance, a supermana
+  carrier keeps the wider search. At other distances, Fast also keeps
+  the wider search when its own Drainer can reach the opposing carrier
+  with at least one step to spare.
+- Normal keeps up to 512 positions.
+- Pro keeps up to 768 positions when the action is spent or at least
+  four steps remain. With fewer steps and an available action, it checks
+  up to 256 positions while preserving time for tactical search.
+
+The threat search usually keeps four positions. Fast keeps eight
+when the regular action is available and a loaded opposing Drainer is
+next to a pool. It looks for attacks on the opposing Spirit and Drainer, including attacks
 paid for with a potion. It checks for an open attack square before
 committing to an approach. When an awake Drainer away from a pool
 can walk to a pickup and score, the planner favors removing the opposing
@@ -362,15 +643,15 @@ as high as that estimate. The tag separates these entries from verified bounds
 and preserves selectivity on every hit.
 
 The active deterministic contract is
-[automove decisions v22](../test-data/automove-decisions/v22/README.md). It covers
+[automove decisions v24](../test-data/automove-decisions/v24/README.md). It covers
 18 states across all three preferences, or 54 decisions, with
 `performance.now()` fixed at zero. The tests also replay all 36 Fast and
 Normal decisions with fresh searchers so each uses its compact table.
 The READMEs and manifests beside every
-protected automove corpus contain the historical provenance; do not duplicate
-or rewrite that history here.
+protected automove corpus contain the historical provenance. Keep that
+history in its original directory.
 
-See the [paired comparison](automove-strength.md) for v22 results and instructions
+See the [paired comparison](automove-strength.md) for v24 results and instructions
 for running the same matches against an earlier build.
 
 Historical promotion results and provenance corrections are in the

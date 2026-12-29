@@ -145,6 +145,18 @@ const protectedFiles = Object.freeze({
     "734031ea582b8936b1cf686c441078fa5f215c55d6caeffaafe2e1c6dd3cae01",
   "test-data/automove-decisions/v22/manifest.json":
     "4d84da09cd609a245f4069b3ed55307ef1fcb29658ba3c9aa3882e442a90308b",
+  "test-data/automove-decisions/v23/README.md":
+    "19da1fab9c84f3c3bb7de3a642b7b69f0d0d10bb1bc1a2eca8ce395e86ffbdd3",
+  "test-data/automove-decisions/v23/decisions.jsonl":
+    "9d067305ca2a22e27e637cbc056d94dd68435d08c74335f1ca052076bb403d00",
+  "test-data/automove-decisions/v23/manifest.json":
+    "6c19427a3c6c4477dd091838c77c4c18022dce18a6de8aba23ce28002525de49",
+  "test-data/automove-decisions/v24/README.md":
+    "4ed47dc30f5946d4607612aa048289ed55ff7a2e9fed37543a55fbfc43ccddc9",
+  "test-data/automove-decisions/v24/decisions.jsonl":
+    "890c36291c942f2b496e4cff617b5095f516109cb16eb26ade5435cd92acf15b",
+  "test-data/automove-decisions/v24/manifest.json":
+    "56ba19f8cac4708ed1a7d6668625f9ef4993aea0f6f2268bd4035cc77e1b3683",
 });
 
 const protectedDirectories = Object.freeze(

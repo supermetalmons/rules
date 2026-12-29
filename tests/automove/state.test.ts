@@ -6,15 +6,18 @@ import {
   MANA_BLACK,
   MANA_WHITE,
   MON_KIND_COUNT,
+  WALK_STEPS,
   cellCooldown,
   makeManaCell,
   makeMonCell,
+  walkStart,
 } from "../../src/automove/board.js";
 import { MAX_MOVES, generateMoves } from "../../src/automove/moves.js";
 import {
   FAST_MOVE_UNREPRESENTABLE,
   FastPosition,
   applyFastMove,
+  walkDistance,
 } from "../../src/automove/state.js";
 import {
   Color,
@@ -36,8 +39,11 @@ import { MonsGame } from "../../src/engine/game/mons-game.js";
 import {
   BOARD_CELLS,
   BOARD_SIZE,
+  fromLocationIndex,
   location,
+  locationDistance,
   locationIndex,
+  nearbyLocations,
   type Location,
 } from "../../src/engine/board/geometry.js";
 import {
@@ -153,6 +159,40 @@ function expectPackedStorageLayout(position: FastPosition): void {
 }
 
 describe("fast packed-state compatibility", () => {
+  it("visits every neighbor in order of distance to each walking target", () => {
+    for (let from = 0; from < BOARD_CELLS; from++) {
+      const neighbors = nearbyLocations(fromLocationIndex(from));
+      for (let to = 0; to < BOARD_CELLS; to++) {
+        const target = fromLocationIndex(to);
+        const sorted = [...neighbors].sort(
+          (a, b) => locationDistance(a, target) - locationDistance(b, target),
+        );
+        const start = walkStart(from, to);
+        expect(
+          Array.from(WALK_STEPS.subarray(start, start + neighbors.length)),
+        ).toEqual(sorted.map(locationIndex));
+      }
+    }
+  });
+
+  it("takes a detour unless the Spirit clears the path and leaves it open", () => {
+    const mana = manaItem(regularMana(Color.White));
+    const position = loadedPosition(
+      gameWith([
+        [location(1, 3), mana],
+        [location(2, 3), mana],
+        [location(3, 3), mana],
+      ]),
+    );
+    const from = locationIndex(location(2, 2));
+    const to = locationIndex(location(2, 5));
+    const middle = locationIndex(location(2, 3));
+    const pushed = 1 << 1;
+    expect(walkDistance(position, from, to, 4)).toBe(4);
+    expect(walkDistance(position, from, to, 4, from, pushed)).toBe(3);
+    expect(walkDistance(position, from, to, 4, from, pushed, middle)).toBe(4);
+  });
+
   it("copies every packed position field into independent storage", () => {
     const source = new FastPosition();
     const cells = new Uint16Array(BOARD_CELLS);

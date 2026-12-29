@@ -10,7 +10,7 @@ import {
 } from "../../src/automove/selector.js";
 import { inputArrayFen, parseInputArrayFen } from "../../src/engine/codec/input.js";
 import { MonsGame } from "../../src/engine/game/mons-game.js";
-import { HALF_POINT_SCOUT_FEN } from "./test-helper.js";
+import { HALF_POINT_SCOUT_FEN, THREE_PUSH_FINISH_FEN } from "./test-helper.js";
 
 const TERMINAL_SCOUT_FEN =
   "4 4 b 0 0 0 0 0 10 n03y1xn07/n07e0xn03/n07xxmn01xxmn01/n03xxmxxmn02a0xn03/n05xxmd0xn01s0xn02/n06xxUn04/n03xxMn02D0xn04/n04xxMxxMn01xxMn01xxMn01/n07Y0xn01S0xn01/n11/n03E0xA0xn06";
@@ -258,6 +258,89 @@ describe("packed search result certificates", () => {
 
   it.each([
     {
+      number: 95,
+      fen: "2 2 b 1 0 5 1 0 16 n10D0x/n04s0xn02e0xn03/n03xxma0xd0Mn01xxmn03/n03xxmn01xxmn05/n01E0xn09/n11/n03xxMA0xn02y0xn03/n05S0xn05/n08xxMn02/n08xxMn02/n01xxMn05Y0xn03",
+      loss: "l2,3;l1,2",
+      reply:
+        "l7,5;l6,6 l6,6;l5,7 l5,7;l4,8 l4,8;l2,7;l2,8 l4,8;l2,8;l1,9 l0,10;l1,9 l1,9;l0,10 l10,1;l10,0",
+    },
+    {
+      number: 175,
+      fen: "3 2 b 1 0 5 1 0 10 n03y0xn03e0xn01xxmd0x/n02xxmn03s0xn04/n05a0xn05/n02xxmn08/n05xxmn01xxmn03/E0xn10/n05xxMn05/n09Y0xn01/n03xxMn01A0xS0xxxMn03/n11/D0xn10",
+      loss: "l3,2;l2,2",
+      reply:
+        "l8,6;l7,5 l7,5;l6,4 l6,4;l5,4 l5,4;l4,4 l4,4;l3,3 l3,3;l1,2;l1,1 l3,3;l1,1;l0,0",
+    },
+    {
+      number: 762,
+      fen: "3 2 w 1 0 5 0 1 15 n05d1xn03xxmn01/n02xxmn08/n11/n01xxmn02e0xa0xn05/n02S0xn02s0xn01xxmn03/y0xn05xxmn04/n05xxMn05/n02xxMn01xxMn06/n01E0xn06Y0xn02/n06A0xn02D0xn01/n11",
+      loss: "l7,2;l8,2",
+      reply: "l4,5;l5,4 l5,4;l6,3 l6,3;l8,2;l9,1 l6,3;l7,2 l7,2;l9,1;l10,0 l0,9;l0,10",
+    },
+    {
+      number: 952,
+      fen: "0 2 w 1 0 5 0 1 13 n03y0xn05xxmn01/n01xxmxxmn08/n11/n05s0xn05/n04a0xxxmn01xxmn03/n10e0x/n01D0xE0xn08/n02A0xn01xxMxxMn05/n04xxUY0xxxMn02xxMn01/n03S0xn07/d0xn10",
+      loss: "l8,6;l7,7",
+      reply:
+        "l3,5;l4,6 l4,6;l5,7 l5,7;l6,8 l6,8;l8,9;l9,10 l6,8;l7,9 l7,9;l9,10;l10,10 l0,9;l0,10",
+    },
+    {
+      number: 1278,
+      fen: "3 1 b 1 0 5 1 0 12 n07e1xn03/n11/n03xxmn07/n03a0xn07/n02s0xxxmd0xxxmn01xxmn03/n03xxMn07/n05xxMn05/n03y0xxxMS0xn01Y0xxxMn02/n04A0xn06/n11/n02E0xn02D1xn05",
+      loss: "l2,3;l1,2",
+      reply:
+        "l7,5;l6,4 l6,4;l6,3 l6,3;l5,2 l5,2;l4,1 l4,1;l3,1 l3,1;l1,2;l1,1 l3,1;l1,1;l0,0",
+    },
+  ])(
+    "keeps a defense at the fifth Fast check in game $number",
+    ({ fen, loss, reply }) => {
+      const { game, searcher } = loaded(fen);
+      const { limits, weights } = PACKED_SELECTION_PROFILES.fast;
+      function losesToReply(move: string) {
+        const line = game.fork();
+        const first = parseInputArrayFen(move);
+        if (!first) throw new Error("invalid mana move");
+        expect(line.processInput(first, false, false).kind).toBe("events");
+        const attacker = line.activeColor;
+        expect(attacker).not.toBe(game.activeColor);
+        for (const step of reply.split(" ")) {
+          const input = parseInputArrayFen(step);
+          if (!input) throw new Error("invalid reply");
+          if (
+            line.activeColor !== attacker ||
+            line.processInput(input, false, false).kind !== "events"
+          )
+            break;
+          if (line.winnerColor() === attacker) return true;
+        }
+        return false;
+      }
+      expect(losesToReply(loss)).toBe(true);
+      const full = searcher.search(limits, () => false, weights);
+      expect(losesToReply(inputArrayFen(moveToInputs(full.move)))).toBe(false);
+      let checks = 0;
+      const limited = searcher.search(limits, () => ++checks === 5, weights);
+      expect(limited.nodes).toBeLessThanOrEqual(5 * 2_048);
+      expect(losesToReply(inputArrayFen(moveToInputs(limited.move)))).toBe(false);
+    },
+  );
+
+  it.each([
+    {
+      phase: "pool finish with three Spirit pushes",
+      fen: THREE_PUSH_FINISH_FEN,
+      maxDepth: 40,
+      check: 1,
+      nodes: 2_364,
+    },
+    {
+      phase: "pool retry after clearing the scoring square",
+      fen: "2 2 w 0 0 1 0 0 31 n07e1xn03/n09xxmn01/n02a0xn08/n11/n11/n03s0xn01xxUy0xn04/n01S0xn04Y0xn04/n03A0xn07/n01d0mD0mn08/n01xxMn06xxMn02/E0xxxMn09",
+      maxDepth: 40,
+      check: 1,
+      nodes: 3_367,
+    },
+    {
       phase: "winning scout",
       fen: TIMED_CERTIFICATE_FEN,
       maxDepth: 9,
@@ -269,7 +352,7 @@ describe("packed search result certificates", () => {
       fen: "3 2 w 0 0 0 1 0 17 n01xxmn04a0xn03d0x/n11/n06xxmn04/n02xxmy0xn07/n04xxms0xn02D0Un02/n11/n06A0xn03e0x/n04xxMn01xxMn04/n02xxMn08/n03E0xn07/n06S0xY0xn03",
       maxDepth: 40,
       check: 1,
-      nodes: 2_376,
+      nodes: 2_274,
     },
     {
       phase: "same-turn finish",

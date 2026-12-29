@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "corpusVersion": "automove-decisions-v23",
+  "description": "Fixed-clock decisions with attack setup and revised bomb and potion values.",
+  "fixedClockNowMs": 0,
+  "corpusFile": "decisions.jsonl",
+  "corpusSha256": "9d067305ca2a22e27e637cbc056d94dd68435d08c74335f1ca052076bb403d00",
+  "corpusBytes": 30364,
+  "orderedIdsSha256": "dda03d0f639e08a6a1592daa57af65620fdaca5914a0adc9ab70167b1adf8941",
+  "stateCount": 18,
+  "decisionCount": 54,
+  "preferenceOrder": [
+    "fast",
+    "normal",
+    "pro"
+  ],
+  "variantOrder": [
+    "Classic",
+    "SwappedManaRows",
+    "OffsetArcManaRows",
+    "CenterSpokeManaRows",
+    "AlternatingManaRows",
+    "InnerWedgeManaRows",
+    "OuterWedgeManaRows",
+    "BentCenterManaRows",
+    "OuterEdgeManaRows",
+    "SplitFlankManaRows",
+    "ForwardBridgeManaRows",
+    "CornerChainManaRows"
+  ],
+  "selection": {
+    "initialVariantStates": 12,
+    "retainedRegressionStates": 1,
+    "completeGameStates": 5
+  },
+  "sourceTreeHashMethod": "SHA-256 of sorted source-file SHA256, two spaces, path relative to src, newline.",
+  "changesFromV22": {
+    "fastObservations": 6,
+    "normalObservations": 5,
+    "proObservations": 5,
+    "addedStates": 0
+  },
+  "candidate": {
+    "sourceTreeSha256": "a580cf499b02deb146f27703765787b940356990eed6a6a8196b5296969a69c5",
+    "publicBundleSha256": "3bcc1b1008cb53d2d5c324752dba393df864133f795db4d58e3e4314bdf8a7ae",
+    "baselineBundleSha256": "d307b30b4310f4238b086c987f696e61b99f79f30062652b08d9d2662c0f48ed",
+    "matchRunnerSha256": "693fd3d8a91f140993e0bf94c01b284f7ec4204b6de3e95944c7b7882e6c040f"
+  }
+}

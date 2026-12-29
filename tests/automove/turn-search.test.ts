@@ -7,7 +7,14 @@ import { FastSearcher } from "../../src/automove/search.js";
 import { MAX_NONTERMINAL_SCORE } from "../../src/automove/search-tuning.js";
 import { PACKED_SELECTION_PROFILES } from "../../src/automove/selector.js";
 import { inputArrayFen } from "../../src/engine/codec/input.js";
-import { FastPosition, moveTo } from "../../src/automove/state.js";
+import {
+  AUX_NONE,
+  FastPosition,
+  MOD_NONE,
+  MOVE_MANA,
+  encodeMove,
+  moveTo,
+} from "../../src/automove/state.js";
 import { TurnSearch } from "../../src/automove/turn-search.js";
 import { location, locationIndex } from "../../src/engine/board/geometry.js";
 import { MonsGame } from "../../src/engine/game/mons-game.js";
@@ -133,6 +140,34 @@ describe("complete-turn planning", () => {
     }
   });
 
+  it.each([0, 10])("checks the open pool first when column %i is blocked", (col) => {
+    const white = manaItem(regularMana(Color.White));
+    const game = gameWith(
+      [
+        [location(7, 3), white],
+        [location(7, 7), white],
+        [location(6, 5), monItem(createMon(MonKind.Drainer, Color.White, 0))],
+        [location(4, 5), monItem(createMon(MonKind.Drainer, Color.Black, 0))],
+        [location(10, col), monItem(createMon(MonKind.Demon, Color.Black, 0))],
+      ],
+      { activeColor: Color.White, monsMovesCount: 5, actionsUsedCount: 1 },
+    );
+    const root = new FastPosition();
+    expect(tryLoadPosition(root, game, 40)).toBe(true);
+    const before = fastPositionSnapshot(root);
+    let checked: number[] | undefined;
+    new TurnSearch().select(root, 40, 39_936, {
+      spend: () => !checked,
+      evaluate: () => 0,
+      canWin: (position) => {
+        checked = Array.from(position.manaIndices).slice(0, position.manaCount);
+        return false;
+      },
+    });
+    expect(checked).toContain(square(8, col === 0 ? 8 : 2));
+    expect(fastPositionSnapshot(root)).toEqual(before);
+  });
+
   it("keeps distinct first moves when their final scores share a band", () => {
     const game = gameWith(
       [
@@ -158,6 +193,45 @@ describe("complete-turn planning", () => {
       });
       expect(moveTo(result?.move ?? 0)).toBe(defense);
       expect(result?.depth).toBe(2);
+      expect(fastPositionSnapshot(root)).toEqual(before);
+    }
+  });
+
+  it("rechecks a winning reply when another plan blocks its destination", () => {
+    const game = gameWith(
+      [
+        [location(1, 0), monItem(createMon(MonKind.Demon, Color.White, 0))],
+        [location(7, 3), manaItem(regularMana(Color.White))],
+        [location(0, 1), manaItem(regularMana(Color.Black))],
+      ],
+      {
+        activeColor: Color.White,
+        monsMovesCount: 4,
+        actionsUsedCount: 1,
+        blackScore: 4,
+      },
+    );
+    const root = new FastPosition();
+    expect(tryLoadPosition(root, game, 40)).toBe(true);
+    const before = fastPositionSnapshot(root);
+    const pool = square(0, 0);
+    const winningStep = encodeMove(MOVE_MANA, square(0, 1), pool, AUX_NONE, MOD_NONE);
+    const turns = new TurnSearch();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let searches = 0;
+      const choice = turns.select(root, 40, 39_936, {
+        spend: () => true,
+        evaluate: (position) => (position.cells[pool] ? 2_000 : 0),
+        canWin: (position, _depth, reply) => {
+          if (!reply) return true;
+          if (position.cells[pool]) return false;
+          searches++;
+          turns.rememberReply(Int32Array.of(0, winningStep), 2);
+          return true;
+        },
+      });
+      expect(searches).toBe(1);
+      expect(moveTo(choice?.move ?? 0)).toBe(pool);
       expect(fastPositionSnapshot(root)).toEqual(before);
     }
   });

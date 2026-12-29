@@ -1,6 +1,6 @@
-import { MONS_MOVES_PER_TURN } from "../engine/board/config.js";
+import { MONS_MOVES_PER_TURN, TARGET_SCORE } from "../engine/board/config.js";
 import { BOARD_CELLS } from "../engine/board/geometry.js";
-import { COLOR_COUNT, POOL_INDICES, at, i32 } from "./board.js";
+import { COLOR_COUNT, KIND_DRAINER, KIND_SPIRIT, POOL_INDICES, at, cellMana, i32, monId } from "./board.js";
 import { WIN_VALUE, evaluateWithTables } from "./evaluation.js";
 import {
   DEFAULT_EVAL_TABLES,
@@ -13,11 +13,12 @@ import {
 } from "./evaluation-weights.js";
 import { MAX_MOVES, TACTICAL_THRESHOLD, generateFinishes, generateMoves } from "./moves.js";
 import { shouldKeepPool, generatePoolFinishes } from "./pool-finishes.js";
-import { TurnSearch, canPlanTurns } from "./turn-search.js";
+import { TurnSearch, canPlanTurns, isFastSearch } from "./turn-search.js";
 import {
   FastPosition,
   FAST_MOVE_UNREPRESENTABLE,
   MOVE_MON,
+  moveFrom,
   applyFastMove,
   moveType,
   positionWinner,
@@ -46,13 +47,13 @@ import {
   transpositionBound,
 } from "./transposition.js";
 
-const EVAL_CACHE_BITS = 16;
-const EVAL_CACHE_ENTRIES = 1 << EVAL_CACHE_BITS;
+const EVAL_CACHE_ENTRIES = 1 << 16;
 const EVAL_CACHE_MASK = EVAL_CACHE_ENTRIES - 1;
 const EVAL_CACHE_EPOCH_LIMIT = 1 << 30;
 const TIMEOUT_CHECK_MASK = 2_047;
 const FINISH_NODE_LIMIT = 512;
 const POOL_NODE_LIMIT = 768;
+const TRUNCATED_POOL = -1;
 const INFINITY_SCORE = WIN_VALUE * 2;
 const NO_TIMEOUT = (): boolean => false;
 const PLY_SLOTS = { length: MAX_PLY + 1 };
@@ -120,14 +121,11 @@ export class FastSearcher {
     this.#tuning = tuning;
     this.#windowThreat = tuning.winsNextTurnThreat;
     // The position key excludes the weights, threat tuning and static layout.
-    const squaresChanged = !sameSquares(this.#evalCacheSquares, this.root.squares);
-    if (
-      normalizedWeights !== this.#evalCacheWeights ||
-      tuning.winsNextTurnThreat !== this.#evalCacheThreat ||
-      squaresChanged
-    ) {
+    const changed =
+      normalizedWeights !== this.#evalCacheWeights || this.#windowThreat !== this.#evalCacheThreat;
+    if (changed || !sameSquares(this.#evalCacheSquares, this.root.squares)) {
       this.#evalCacheWeights = normalizedWeights;
-      this.#evalCacheThreat = tuning.winsNextTurnThreat;
+      this.#evalCacheThreat = this.#windowThreat;
       this.#evalCacheSquares = this.root.squares;
       if (this.#evalEpoch >= EVAL_CACHE_EPOCH_LIMIT) {
         this.#evalEpoch = 0;
@@ -176,28 +174,15 @@ export class FastSearcher {
             this.#nodeLimit = Math.trunc(maxNodes / 8);
           }
         }
-        let alphaStart = -INFINITY_SCORE;
-        let betaStart = INFINITY_SCORE;
-        if (tuning.aspirationDelta > 0 && completedDepth > 0 && depth >= tuning.aspirationMinDepth) {
-          alphaStart = bestScore - tuning.aspirationDelta;
-          betaStart = bestScore + tuning.aspirationDelta;
-        }
+        const delta = completedDepth && depth >= tuning.aspirationMinDepth ? tuning.aspirationDelta : 0;
+        let alphaStart = delta ? bestScore - delta : -INFINITY_SCORE;
+        let betaStart = delta ? bestScore + delta : INFINITY_SCORE;
         let outcome = this.#searchRoot(depth, bestMove, alphaStart, betaStart, bestMove);
-        let widenings = 0;
-        while (
-          !this.#isStopped() &&
-          outcome.move !== 0 &&
-          (outcome.score <= alphaStart || outcome.score >= betaStart) &&
-          (alphaStart > -INFINITY_SCORE || betaStart < INFINITY_SCORE)
-        ) {
-          widenings += 1;
-          const widened = tuning.aspirationDelta * (1 << widenings);
-          if (outcome.score <= alphaStart) {
-            alphaStart = widenings >= 2 ? -INFINITY_SCORE : outcome.score - widened;
-          }
-          if (outcome.score >= betaStart) {
-            betaStart = widenings >= 2 ? INFINITY_SCORE : outcome.score + widened;
-          }
+        for (let attempt = 0; delta && outcome.move && !this.#isStopped(); attempt++) {
+          const { score } = outcome;
+          if (score <= alphaStart) alphaStart = attempt ? -INFINITY_SCORE : score - 2 * delta;
+          else if (score >= betaStart) betaStart = attempt ? INFINITY_SCORE : score + 2 * delta;
+          else break;
           outcome = this.#searchRoot(depth, outcome.move, alphaStart, betaStart, bestMove);
         }
         if (this.#isStopped("win")) return this.#win(this.#winLength);
@@ -228,11 +213,12 @@ export class FastSearcher {
           evaluate: (position, lo, hi) => this.#evaluateStatic(position, lo, hi),
           canWin: (position, depth, reply) => {
             at(this.#positions, 1).copyFrom(position);
-            return (
-              this.#findFinish(1, depth + 1, this.#nodes + 96, MONS_MOVES_PER_TURN) !== 0 ||
-              this.#findFinish(1, depth + 1, this.#nodes + 96) !== 0 ||
-              this.#findPoolFinish(1, depth + 1, reply) !== 0
-            );
+            const end =
+              this.#findFinish(1, depth + 1, this.#nodes + 96, MONS_MOVES_PER_TURN) ||
+              this.#findFinish(1, depth + 1, this.#nodes + 96) ||
+              this.#findPoolFinish(1, depth + 1, reply);
+            if (reply && end) this.#turns.rememberReply(this.#moveAtPly, end);
+            return end !== 0;
           },
         });
         if (this.#turns.unsupported) this.#stop = "unsupported";
@@ -267,26 +253,19 @@ export class FastSearcher {
   ): RootSearchOutcome {
     const position = this.root;
     const buffer = at(this.#moves, 0);
-    const rootKeys = at(this.#orderKeys, 0);
-    const count = generateMoves(position, buffer, rootKeys);
+    const keys = at(this.#orderKeys, 0);
+    const count = generateMoves(position, buffer, keys);
     if (count === 0) return { move: 0, score: 0 };
-    orderMoves(
-      buffer,
-      rootKeys,
-      count,
-      0,
-      previousBest,
-      i32(this.#killers, 0),
-      i32(this.#killers, 1),
-      this.#history,
-      position.active * BOARD_CELLS * BOARD_CELLS,
-    );
+    const killerA = i32(this.#killers, 0);
+    const killerB = i32(this.#killers, 1);
+    const base = position.active * BOARD_CELLS * BOARD_CELLS;
+    orderMoves(buffer, keys, count, 0, previousBest, killerA, killerB, this.#history, base);
     let alpha = alphaStart;
     let bestMove = 0;
     let bestScore = -INFINITY_SCORE;
     let bestVerifiedChallenger = false;
     for (let index = 0; index < count; index += 1) {
-      if (index >= 2) selectBest(buffer, rootKeys, index, count);
+      if (index >= 2) selectBest(buffer, keys, index, count);
       const move = i32(buffer, index);
       const winner = this.#prepareChild(position, move, 0);
       const beta = index === 0 ? betaStart : alpha + 1;
@@ -298,11 +277,8 @@ export class FastSearcher {
       if (score > bestScore) {
         bestScore = score;
         bestMove = move;
-        bestVerifiedChallenger =
-          score > alpha &&
-          completedIncumbent !== 0 &&
-          i32(buffer, 0) === completedIncumbent &&
-          move !== completedIncumbent;
+        const incumbent = completedIncumbent !== 0 && i32(buffer, 0) === completedIncumbent;
+        bestVerifiedChallenger = score > alpha && incumbent && move !== completedIncumbent;
         if (score > alpha) alpha = score;
       }
       if (alpha >= betaStart) break;
@@ -353,8 +329,7 @@ export class FastSearcher {
   #negamax(depth: number, ply: number, alphaInput: number, beta: number): number {
     if (!this.#beginWorkUnit()) return 0;
     const position = at(this.#positions, ply);
-    if (ply >= MAX_PLY - 2) return this.#staticScore(position);
-    if (depth <= 0) return this.#staticScore(position);
+    if (ply >= MAX_PLY - 2 || depth <= 0) return this.#staticScore(position);
 
     let alpha = alphaInput;
     const commutingMove = this.#commutingMonMoveContext(position, ply);
@@ -401,17 +376,8 @@ export class FastSearcher {
         return futilityEnabled
           ? this.#evaluateStatic(position, rawLo, rawHi)
           : this.#staticScore(position, rawLo, rawHi);
-      count = orderMoves(
-        buffer,
-        keys,
-        count,
-        commutingMove,
-        ttMove,
-        killerA,
-        killerB,
-        this.#history,
-        position.active * BOARD_CELLS * BOARD_CELLS,
-      );
+      const base = position.active * BOARD_CELLS * BOARD_CELLS;
+      count = orderMoves(buffer, keys, count, commutingMove, ttMove, killerA, killerB, this.#history, base);
     }
     let prunedAt: number | undefined;
     let bestScore = -INFINITY_SCORE;
@@ -467,15 +433,9 @@ export class FastSearcher {
     }
 
     if (previous === undefined || depth >= boundDepth(previous)) {
-      const bound = transpositionBound(
-        depth,
-        bestScore,
-        alphaInput,
-        beta,
-        this.#selectiveEpoch !== selectiveEpoch,
-        this.#cacheFutilityUpper,
-        prunedAt,
-      );
+      const selective = this.#selectiveEpoch !== selectiveEpoch;
+      const cacheUpper = this.#cacheFutilityUpper;
+      const bound = transpositionBound(depth, bestScore, alphaInput, beta, selective, cacheUpper, prunedAt);
       if (bound !== undefined) {
         table.store(keyLo, keyHi, bound, skipTail ? hint : orderingHint(bestMove, buffer, keys, count));
       }
@@ -493,20 +453,53 @@ export class FastSearcher {
   }
 
   #findPoolFinish(ply: number, depth: number, reply = false): number {
-    const budget = ply === 0 || reply ? POOL_NODE_LIMIT : 96;
+    const splitAt = ply === 0 || reply ? ply : -1;
+    const budget = splitAt >= 0 ? POOL_NODE_LIMIT : 96;
+    const limit = this.#nodes + POOL_INDICES.length * budget;
     const start = reply ? this.#replyPool : 0;
+    let retry = -1;
+    let leastWork = Infinity;
     for (let i = 0; i < POOL_INDICES.length; i++) {
       const index = (start + i) % POOL_INDICES.length;
       const pool = i32(POOL_INDICES, index);
       this.#turns.beginPass();
-      const length = this.#findFinish(ply, depth, this.#nodes + budget, undefined, pool);
-      if (length && reply) this.#replyPool = index;
-      if (length || this.#isStopped()) return length;
+      const before = this.#nodes;
+      const length = this.#findFinish(ply, depth, before + budget, undefined, pool, splitAt);
+      if (this.#isStopped()) return 0;
+      if (length > 0) {
+        if (reply) this.#replyPool = index;
+        return length;
+      }
+      const spent = this.#nodes - before;
+      if (length === TRUNCATED_POOL && spent < leastWork) {
+        leastWork = spent;
+        retry = index;
+      }
     }
-    return 0;
+    if (retry < 0) return 0;
+    const { active, whiteScore, blackScore, potions } = at(this.#positions, ply);
+    const lastStep = this.root.monsMoves === MONS_MOVES_PER_TURN && this.root.actionsUsed > 0;
+    const canBorrow = (active ? blackScore : whiteScore) + 3 >= TARGET_SCORE;
+    const fastPotions = isFastSearch(this.#nodeLimit) ? i32(potions, active) : 0;
+    const retryBudget = lastStep && fastPotions ? Math.min(budget, 128 * fastPotions) : budget;
+    const extra = Math.max(budget - leastWork, canBorrow ? retryBudget : 0);
+    const end = reply ? Math.min(limit, this.#nodes + extra) : limit;
+    if (this.#nodes >= end) return 0;
+    // The first pass marked partially explored positions as seen.
+    this.#turns.beginPass();
+    const length = this.#findFinish(ply, depth, end, undefined, i32(POOL_INDICES, retry), ply + 1);
+    if (length && reply) this.#replyPool = retry;
+    return length;
   }
 
-  #findFinish(ply: number, maxDepth: number, limit: number, monLimit?: number, pool?: number): number {
+  #findFinish(
+    ply: number,
+    maxDepth: number,
+    limit: number,
+    monLimit?: number,
+    pool?: number,
+    splitAt = -1,
+  ): number {
     if (ply === maxDepth || this.#nodes >= limit || this.#isStopped()) return 0;
     const position = at(this.#positions, ply);
     const moves = at(this.#moves, ply);
@@ -515,10 +508,12 @@ export class FastSearcher {
       pool === undefined
         ? generateFinishes(position, moves, keys, monLimit)
         : generatePoolFinishes(position, moves, keys, pool);
+    let truncated = false;
     for (let i = 0; i < count; i += 1) {
       if (this.#nodes >= limit || !this.#beginWorkUnit()) break;
       selectBest(moves, keys, i, count);
-      const winner = this.#prepareChild(position, i32(moves, i), ply);
+      const move = i32(moves, i);
+      const winner = this.#prepareChild(position, move, ply);
       if (winner === position.active) return ply + 1;
       if (this.#isStopped()) return 0;
       const child = at(this.#positions, ply + 1);
@@ -529,10 +524,32 @@ export class FastSearcher {
       }
       const scored = child.whiteScore !== position.whiteScore || child.blackScore !== position.blackScore;
       const nextPool = scored && pool !== undefined && !shouldKeepPool(child, pool) ? undefined : pool;
-      const finish = this.#findFinish(ply + 1, maxDepth, limit, monLimit, nextPool);
-      if (finish !== 0) return finish;
+      let end = limit;
+      if (ply === splitAt && i + 1 < count) {
+        const { active, monLocations, cells, potions, monsMoves } = position;
+        const from = moveFrom(move);
+        const approach =
+          moveType(move) === MOVE_MON && from === i32(monLocations, monId(KIND_SPIRIT, active));
+        const score = active ? position.blackScore : position.whiteScore;
+        const onePointReply = active !== this.root.active && score + 1 >= TARGET_SCORE;
+        const urgent = approach && !onePointReply && i32(keys, i) >= TACTICAL_THRESHOLD;
+        const held = cellMana(cells[from] ?? 0);
+        const drainer = i32(monLocations, monId(KIND_DRAINER, active));
+        const splitScore = score + 2 === TARGET_SCORE && cellMana(cells[drainer] ?? 0) === active + 1;
+        const relay = (urgent && !splitScore) || (held && held !== active + 1);
+        const available = i === 0 ? i32(potions, active) : 0;
+        const committed = ply === 0 && monsMoves > 0 && available > 0 && relay;
+        const extended = available >= (urgent ? 1 : 2);
+        const tied = i > 0 && approach && keys[i] === keys[0];
+        const fraction = committed ? 0.75 : extended ? 0.5 : tied ? 1 / 3 : 0.25;
+        const share = Math.trunc((limit - this.#nodes) * fraction);
+        end = Math.min(limit, this.#nodes + Math.max(16, share));
+      }
+      const finish = this.#findFinish(ply + 1, maxDepth, end, monLimit, nextPool, splitAt);
+      if (finish > 0) return finish;
+      if (end < limit && this.#nodes === end) truncated = true;
     }
-    return 0;
+    return truncated ? TRUNCATED_POOL : 0;
   }
 
   #isStopped(reason?: StopReason): boolean {
@@ -553,9 +570,7 @@ export class FastSearcher {
     return true;
   }
 
-  #evaluateStatic(position: FastPosition, precomputedKeyLo?: number, precomputedKeyHi?: number): number {
-    let keyLo = precomputedKeyLo;
-    let keyHi = precomputedKeyHi;
+  #evaluateStatic(position: FastPosition, keyLo?: number, keyHi?: number): number {
     if (keyLo === undefined || keyHi === undefined) {
       const scalar = scalarIndex(position);
       keyLo = stateKeyLo(position, scalar);
@@ -564,11 +579,7 @@ export class FastSearcher {
     const slot = ((keyLo ^ (keyHi * 3)) & EVAL_CACHE_MASK) << 2;
     const cache = this.#evalCache;
     let value: number;
-    if (
-      i32(cache, slot + 2) === this.#evalEpoch &&
-      i32(cache, slot) === keyLo &&
-      i32(cache, slot + 1) === keyHi
-    ) {
+    if (cache[slot + 2] === this.#evalEpoch && cache[slot] === keyLo && cache[slot + 1] === keyHi) {
       value = i32(cache, slot + 3) / 2;
     } else {
       value = evaluateWithTables(position, this.#tables, this.#windowThreat, this.#manaCache);

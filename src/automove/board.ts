@@ -65,6 +65,10 @@ export const cellMonColor = (cell: number) => (cell >> 5) & 1;
 export const cellCooldown = (cell: number) => (cell >> 6) & 3;
 export const cellMana = (cell: number) => (cell >> 8) & 3;
 export const cellConsumable = (cell: number) => (cell >> 10) & 3;
+export const hasCarry = (cell: number) =>
+  cellMana(cell) !== 0 || cellConsumable(cell) !== 0;
+export const withCarry = (mon: number, mana: number, consumable = 0) =>
+  (mon & 0xff) | (mana << 8) | (consumable << 10);
 
 export function damagingAttackCanComplete(cell: number): boolean {
   const consumable = cellConsumable(cell);
@@ -78,14 +82,8 @@ export function makeMonCell(
   mana: number,
   consumable: number,
 ): number {
-  return (
-    OCC_MON |
-    (kind << 2) |
-    (color << 5) |
-    (cooldown << 6) |
-    (mana << 8) |
-    (consumable << 10)
-  );
+  const mon = OCC_MON | (kind << 2) | (color << 5) | (cooldown << 6);
+  return withCarry(mon, mana, consumable);
 }
 
 export const makeManaCell = (mana: number) => OCC_MANA | (mana << 8);
@@ -96,15 +94,14 @@ export function manaScoreValue(mana: number, color: number): number {
 }
 
 export const monId = (kind: number, color: number) => kind * COLOR_COUNT + color;
+export const cellMonId = (cell: number) => monId(cellMonKind(cell), cellMonColor(cell));
 
 export const squareIsRegularForMovement = (square: number) =>
   square !== SQ_SUPERMANA_BASE && square < SQ_MON_BASE;
 export const squareIsPool = (square: number) =>
   square >= SQ_POOL && square < SQ_MON_BASE;
-export const squareMonBaseKind = (square: number) =>
-  Math.trunc((square - SQ_MON_BASE) / COLOR_COUNT);
-export const squareMonBaseColor = (square: number) =>
-  (square - SQ_MON_BASE) % COLOR_COUNT;
+export const monBaseSquare = (kind: number, color: number) =>
+  SQ_MON_BASE + monId(kind, color);
 
 export const u8 = (array: ArrayLike<number>, index: number) => array[index] ?? 0;
 export const u16 = (array: ArrayLike<number>, index: number) => array[index] ?? 0;
@@ -137,7 +134,7 @@ function buildSquares(variant: GameVariant): Uint8Array {
       case "mana-pool":
         return SQ_POOL + colorId(square.color);
       case "mon-base":
-        return SQ_MON_BASE + monId(MON_KIND_IDS[square.monKind], colorId(square.color));
+        return monBaseSquare(MON_KIND_IDS[square.monKind], colorId(square.color));
     }
   });
 }
@@ -206,9 +203,32 @@ const CHEBYSHEV = pairTable(locationDistance);
 const MIDPOINT_TABLE = pairTable((a, b) => locationIndex(locationBetween(a, b)));
 
 export const chebyshev = (from: number, to: number) =>
-  u8(CHEBYSHEV, from * BOARD_CELLS + to);
+  CHEBYSHEV[from * BOARD_CELLS + to] ?? 0;
 export const midpoint = (from: number, to: number) =>
-  u8(MIDPOINT_TABLE, from * BOARD_CELLS + to);
+  MIDPOINT_TABLE[from * BOARD_CELLS + to] ?? 0;
+
+const WALK_STRIDE = Math.max(...NEIGHBORS.counts);
+export const walkStart = (from: number, to: number) =>
+  (from * BOARD_CELLS + to) * WALK_STRIDE;
+
+export const WALK_STEPS = (() => {
+  const steps = new Uint8Array(BOARD_CELLS * BOARD_CELLS * WALK_STRIDE);
+  for (let from = 0; from < BOARD_CELLS; from++) {
+    const start = i32(NEIGHBORS.starts, from);
+    const end = start + i32(NEIGHBORS.counts, from);
+    for (let to = 0; to < BOARD_CELLS; to++) {
+      const distance = chebyshev(from, to);
+      let slot = walkStart(from, to);
+      for (let d = distance - 1; d <= distance + 1; d++) {
+        for (let i = start; i < end; i++) {
+          const next = i32(NEIGHBORS.list, i);
+          if (chebyshev(next, to) === d) steps[slot++] = next;
+        }
+      }
+    }
+  }
+  return steps;
+})();
 
 export const POOL_INDICES = Int32Array.from(
   [...BASE_SQUARES.keys()].filter((i) => squareIsPool(u8(BASE_SQUARES, i))),
@@ -269,11 +289,7 @@ export const Z_SCALAR_HI = randomTable(RANDOM, Z_SCALAR_SIZE);
 
 function monSlot(cell: number): number {
   if (cellOccupancy(cell) !== OCC_MON) return 0;
-  return (
-    1 +
-    monId(cellMonKind(cell), cellMonColor(cell)) * MON_COOLDOWN_STATES +
-    cellCooldown(cell)
-  );
+  return 1 + cellMonId(cell) * MON_COOLDOWN_STATES + cellCooldown(cell);
 }
 
 export function cellHashLo(index: number, cell: number): number {

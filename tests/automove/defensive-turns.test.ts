@@ -100,7 +100,277 @@ const losingFirstMoves = [
   },
 ];
 
+const spiritDetour846 =
+  "l10,5;l9,4 l9,4;l8,3 l8,3;l7,2 l5,3;l7,2;l8,1 l8,1;l9,0 l9,0;l10,0";
+
 const earlierDefenses = [
+  {
+    source: "opening 18 after 51 plies, blocking the Spirit exchange",
+    fen: "2 0 b 1 0 2 1 0 8 n07e0xn03/n03xxmn01s0xn05/n05xxmn05/n11/n05d0UxxmS0xn03/n02y0xn01xxmn01a0xn04/n03D0xxxMn01xxMn04/n03xxMn01xxMn05/n11/n09xxMn01/n03E0xA2xn02Y0xn03 1",
+    losses: ["l4,5;l5,5 l5,5;l4,5 l4,5;l5,4 l4,6;l3,7"],
+    reply:
+      "l4,7;l3,6 l3,6;l5,4;l4,5 l3,6;l5,4;l6,3 l6,3;l7,2 l7,2;l8,1 l8,1;l9,0 l9,0;l10,0 l9,9;l10,10",
+    forced: false,
+  },
+  {
+    source: "paired start 846 after 105 plies with both Drainers recovering",
+    fen: "4 3 b 0 0 0 0 0 24 n05d1xn01e0xn01xxmn01/n11/n03xxmn03Y0xn03/n11/n04a0xn02xxmn03/n03S0xy0xn06/n06A0xn04/n11/n03xxMn02xxmn01xxMn02/n11/n01E0xn03D1xn04s0x",
+    losses: [
+      "l10,10;l8,8;l7,7 l0,7;l1,6 l1,6;l2,5 l4,4;l3,3 l2,5;l3,4 l5,4;l6,3 l8,6;l7,5",
+    ],
+    reply: spiritDetour846,
+    forced: false,
+  },
+  {
+    source: "paired start 846 after 108 plies",
+    fen: "4 3 b 0 0 3 0 0 24 n05d1xn01e0xn01xxmn01/n11/n03xxmn03Y0xn03/n11/n04a0xn02xxmn03/n03S0xn07/n06A0xn04/n11/n02y0xxxMn02xxmn01xxMn02/n11/n01E0xn03D1xn04s0x",
+    losses: ["l8,2;l9,2 l10,10;l8,8;l9,8 l9,2;l9,1 l0,9;l0,10"],
+    reply: spiritDetour846,
+    forced: false,
+  },
+  {
+    source: "paired start 846 after 109 plies",
+    fen: "4 3 b 0 0 4 0 0 24 n05d1xn01e0xn01xxmn01/n11/n03xxmn03Y0xn03/n11/n04a0xn02xxmn03/n03S0xn07/n06A0xn04/n11/n03xxMn02xxmn01xxMn02/n01y0xn09/n01E0xn03D1xn04s0x",
+    losses: ["l10,10;l8,8;l9,8 l4,4;l3,5 l0,9;l0,10"],
+    reply: spiritDetour846,
+    forced: false,
+  },
+  {
+    source: "paired start 846 after 110 plies",
+    fen: "4 3 b 1 0 4 0 0 24 n05d1xn01e0xn01xxmn01/n11/n03xxmn03Y0xn03/n11/n04a0xn02xxmn03/n03S0xn07/n06A0xn04/n09xxMn01/n03xxMn02xxmn04/n01y0xn09/n01E0xn03D1xn04s0x",
+    losses: ["l0,7;l1,6 l0,9;l0,10", "l4,4;l5,4 l0,9;l0,10"],
+    reply: spiritDetour846,
+    forced: false,
+  },
+  {
+    source: "paired start 385 after 31 plies",
+    fen: "3 0 b 0 0 3 0 0 10 n11/n02xxmy0xn07/n09xxmn01/n02d0Mn01xxmn01xxmn04/n05xxmn05/s0xn09e0x/n03a0xn07/n04D0Mn02xxMn03/n02E0xn01A0xS0xn02xxMn02/n11/n07Y0xn03",
+    losses: ["l5,0;l4,1 l6,3;l5,3 l4,1;l5,3;l4,2 l2,9;l1,10"],
+    reply: "l8,5;l7,5 l7,5;l6,5 l6,5;l5,6 l5,6;l4,7 l4,7;l3,8 l3,8;l1,10;l0,10",
+    forced: false,
+  },
+  {
+    source: "paired start 393 after 31 plies",
+    fen: "4 3 w 0 0 1 0 0 13 n11/n02y0xn05xxmd0xn01/n02xxmn08/n05s0xa0xn04/n05xxmn01xxmn03/E0xn05S0xA0xn03/n03xxMn07/n11/n03xxMn07/n08Y0xn01e0x/n05D1xn05",
+    losses: ["l5,7;l4,8 l4,8;l3,7 l5,6;l6,5 l6,5;l8,3;l9,2 l3,7;l2,8 l6,3;l7,2"],
+    reply: "l1,9;l1,8 l1,8;l0,9 l0,9;l0,10 l3,5;l2,4 l2,4;l2,2;l1,1 l1,1;l0,0",
+    forced: false,
+  },
+  {
+    source: "paired start 415 after 121 plies",
+    fen: "4 3 w 0 0 2 0 0 23 y0xd0Mn05e1xn03/n08xxmn02/n03s0xn02S0xn01a0xn02/n03D0mn07/n01E0xn01A0xn01xxmn01Y0xn03/n11/n11/n04xxMxxMn05/n11/n11/n11",
+    losses: ["l2,6;l1,8;l1,7 l3,3;l2,2 l4,3;l3,3 l2,2;l3,2 l7,4;l7,3"],
+    reply: "l0,0;l1,1 l2,3;l0,1;l0,0",
+    forced: false,
+  },
+  {
+    source: "paired start 816 after 24 plies",
+    fen: "4 2 b 1 0 2 0 1 12 n03y0xn07/n02xxmn04a0xn03/n08d0mn02/n11/n05xxmn05/n11/n01s0xn03xxMA0xn04/n02xxMn01xxMn01S0xn04/n11/n06Y0xn03e0x/n03E0xn01D1xn05",
+    losses: ["l6,1;l5,2 l5,2;l7,2;l6,3 l2,8;l1,9 l1,9;l0,10 l4,5;l3,6"],
+    reply: "l7,6;l7,4;l8,3 l10,5;l9,4 l9,4;l8,3 l8,3;l8,2 l8,2;l9,1 l9,1;l10,0",
+    forced: false,
+  },
+
+  {
+    source: "paired start 507 after 105 plies",
+    fen: "1 2 w 1 0 5 0 0 17 n11/n11/n03xxmn04xxmn02/n05S0xn05/n02xxmn01A0xa0xs0xxxmn03/y0Bn02d0mxxMn06/n05xxMe0xn04/n03E0xn07/n08xxMn02/n02xxMn08/n07Y0xn02D0x",
+    losses: ["l9,2;l10,1"],
+    reply:
+      "l5,3;l6,4 l5,0;l7,3 l4,6;l6,4;l7,3 l7,3;l8,2 l8,2;l9,1 l9,1;l10,1 l10,1;l10,0 l9,1;l10,0",
+    forced: true,
+  },
+  {
+    source: "paired start 511 after 66 plies",
+    fen: "4 3 b 0 0 2 0 0 16 n11/n11/n01xxmn09/n04a0xs0xxxmn04/n02y0xn04xxmn03/n01E0xn02d0xn05Y0x/n11/n04xxMn01xxMe0xn03/n11/n08xxMn02/D0xn03A0xn01S1xn04",
+    losses: ["l3,5;l5,4;l6,3 l4,2;l5,2 l6,3;l7,4 l7,4;l8,4 l2,1;l3,0"],
+    reply: "l10,6;l9,6 l9,6;l9,8;l9,9 l9,9;l10,10",
+    forced: false,
+  },
+  {
+    source: "paired start 292 after 98 plies",
+    fen: "3 2 b 1 0 5 0 0 16 n10D0x/n02xxmn01y0xn03d0mn02/n07a0xn01xxmn01/n02xxmE0xn07/n05xxmn05/n04xxMn06/n05xxMS0xn04/n02s0xn01A0xY0xxxMn01e0xn02/n11/n11/n11",
+    losses: ["l2,9;l3,8"],
+    reply: "l0,10;l1,10 l1,10;l2,9 l6,6;l5,6 l5,6;l3,8;l2,9 l2,9;l1,10 l1,10;l0,10",
+    forced: true,
+  },
+  {
+    source: "paired start 359 after 64 plies",
+    fen: "3 2 w 1 0 5 0 0 15 E0xxxmn05e1xn03/n01d0xn09/xxMxxmn06xxmn02/n04xxmn01xxmn04/n04s0xn01a0xn04/n02y0xn02D0xn05/n04A0xn06/n07xxMn03/n06S0xY0xn03/n11/n11",
+    losses: ["l2,0;l1,1"],
+    reply: "l5,2;l4,2 l4,2;l3,1 l3,1;l2,2 l2,2;l0,0 l1,1;l0,0 l0,1;l0,0",
+    forced: true,
+  },
+  {
+    source: "paired start 598 after 164 plies",
+    fen: "4 3 b 0 0 2 0 0 28 n06a0xn02d0xn01/n09e0xn01/n01xxmn03s0xn05/n05xxmn05/n05Y0xn05/n04xxUn03y0xn02/n11/n03A0xS0xn01xxMn04/n02E0xn08/n11/n05D1xn05",
+    losses: ["l2,5;l3,4 l3,4;l4,3 l4,3;l2,1;l1,0 l0,9;l1,8 l1,0;l0,0"],
+    reply: "l7,4;l7,6;l8,7 l10,5;l9,6 l9,6;l8,7 l8,7;l8,8 l8,8;l9,9 l9,9;l10,10",
+    forced: false,
+  },
+  {
+    source: "paired start 337 after 112 plies",
+    fen: "4 3 w 1 0 0 0 0 23 e0xy0xn09/n03s0xn07/n02D0mn04xxmn01xxmn01/n11/n03d0MA0xn06/n03xxMn02Y0xn04/n03a0xn07/n04S0xn01xxMn04/n11/n02E0xn08/n11",
+    losses: ["l2,2;l1,1 l4,4;l3,3 l3,3;l2,2 l2,2;l2,1 l9,2;l8,2 l7,6;l8,7"],
+    reply: "l1,3;l1,1;l0,2 l4,3;l3,2 l3,2;l2,2 l2,2;l1,1 l0,0;l1,0 l1,1;l0,0",
+    forced: false,
+  },
+  {
+    source: "paired start 717 after 110 plies",
+    fen: "2 4 w 0 0 4 0 0 19 n10D0x/n04y0xn06/n08d0Un02/n03s0xn03a0xn03/n08e0xn02/n01E0xxxmY0xxxmn06/n06S0xn04/n03xxMn01A0xxxMn04/n03xxMn04xxMn02/n11/n11",
+    losses: ["l6,6;l8,8;l9,9 l0,10;l1,9 l7,3;l7,2"],
+    reply: "l2,8;l1,8 l1,8;l0,9 l0,9;l0,10",
+    forced: false,
+  },
+  {
+    source: "paired start 725 after 125 plies",
+    fen: "4 4 b 0 0 4 0 0 20 n03y0xn07/n11/n11/n02s0xn04xxmn03/n03A0xn04a0xn02/n02Y0xxxmxxmn02E0xn03/n11/n05S0xn02xxMn02/n02xxMn08/n01e0xn09/n05D1xn04d0x",
+    losses: ["l0,3;l1,2 l3,2;l1,2;l2,3 l3,7;l2,8"],
+    reply: "l10,5;l9,4 l7,5;l9,4;l8,3 l8,3;l8,2 l8,2;l8,1 l8,1;l9,0 l9,0;l10,0",
+    forced: false,
+  },
+  {
+    source: "paired start 619 after 157 plies",
+    fen: "4 4 b 0 0 3 0 0 26 E0xd0mn05e1xn03/n11/n02a0xn06Y0xn01/n11/n11/n11/n03s0xn01D0MA0xn04/n04xxMn06/n05S0xn05/n11/y0xn01xxMn08",
+    losses: ["l2,2;l1,1 l6,3;l8,5;l7,6 l1,1;l0,2"],
+    reply: "l6,5;l5,6 l7,6;l5,6;l4,6 l4,6;l3,7 l3,7;l2,8 l2,8;l1,9 l1,9;l0,10",
+    forced: false,
+  },
+  {
+    source: "paired start 310 after 146 plies",
+    fen: "3 2 b 1 0 3 0 0 24 n06a1xn04/n08xxmn02/n06Y0xd0xxxmn02/n11/n05xxmn05/n06xxMn04/n01e0xs0xn03E0xn04/n03A0xS0xn06/n01D0MxxUn08/n11/y0xn10",
+    losses: ["l10,0;l9,0 l9,0;l10,0 l2,8;l1,9"],
+    reply: "l8,1;l8,2 l7,4;l8,3 l8,3;l9,2 l9,2;l10,0;l9,0 l8,2;l9,1 l9,1;l10,0",
+    forced: false,
+  },
+  {
+    source: "paired start 623 after 144 plies",
+    fen: "3 2 w 0 0 4 0 0 23 n01xxmn09/n03y0xn07/n08xxmn02/n02s0xa0xn07/n03d0xY0xxxmn05/n05xxUn05/n04A0xD0xe0xn04/n11/xxME0xn02S0xxxMn05/n11/n11",
+    losses: ["l4,4;l6,6 l6,5;l5,5 l8,5;l7,6"],
+    reply:
+      "l4,3;l5,2 l3,2;l5,2;l6,1 l6,1;l7,0 l7,0;l8,0 l8,0;l9,0 l9,0;l10,0 l0,1;l0,0",
+    forced: false,
+  },
+  {
+    source: "paired start 502 after 157 plies",
+    fen: "2 4 w 0 0 4 0 0 31 S0xn10/n04s0xn06/n11/n11/n08E0xn02/n03a0xn07/n03y0xn07/n03A0xn02xxMn04/n01D0mn09/d0MxxMn07xxMn01/e0xxxMn05Y0xn03",
+    losses: ["l7,3;l8,2 l9,9;l10,10"],
+    reply: "l9,0;l8,0 l8,0;l9,1 l10,0;l9,0 l9,1;l10,0",
+    forced: false,
+  },
+  {
+    source: "paired start 852 after 76 plies",
+    fen: "3 2 b 0 0 5 0 0 14 n06a1xn03d0x/n02y0xn08/n03xxmn03xxmn03/n03xxmn03E0xn03/n03s0xn07/n02A0xn04e0xn03/n03D0Mn01xxMn05/n04xxMn06/n11/n08xxMn02/n06S1xY0xn03",
+    losses: ["l4,3;l2,3;l2,2 l2,7;l1,8"],
+    reply:
+      "l6,3;l7,2 l7,2;l8,1 l8,1;l9,0 l9,0;l10,0 l10,6;l9,6 l9,6;l9,8;l10,9 l10,9;l10,10",
+    forced: false,
+  },
+  {
+    source: "paired start 878 after 49 plies",
+    fen: "3 2 b 1 0 4 0 0 14 n11/n06e0xn04/n01xxmn09/n02E0xd0mn01xxmn05/n03xxma0xs0xS0xn04/y0xn02D0MA0xn05Y0x/n02xxMxxMn07/n11/n08xxMn02/n11/n11 2",
+    losses: ["l1,6;l2,5 l2,1;l1,0"],
+    reply: "l5,3;l4,3 l4,3;l3,4 l4,6;l3,4;l2,3 l2,3;l1,2 l1,2;l0,1 l0,1;l0,0",
+    forced: false,
+  },
+  {
+    source: "paired start 240 after 54 plies",
+    fen: "2 2 w 0 0 5 0 1 11 n07e0xn01xxmd0x/n02xxmn08/n07xxmY0xn02/n11/n03xxms0xa0xn05/n01y0xn09/n03S0xn01xxMA0xn04/n04xxMn06/n01xxMn05xxMxxMn02/n02E0xn08/n10D0x",
+    losses: ["l2,8;l0,10 l8,7;l9,8"],
+    reply: "l4,4;l5,3 l5,3;l6,2 l6,2;l8,1;l9,0 l6,2;l7,1 l7,1;l9,0;l10,0 l0,9;l0,10",
+    forced: false,
+  },
+  {
+    source: "paired start 339 after 69 plies",
+    fen: "3 1 b 1 0 4 0 0 16 n06a0xn04/n02xxmn03e0xn04/n11/n03d0ms0xn06/n04E0xxxmn05/n11/n05xxMD0Un02Y0xn01/n04xxMn02xxMn03/n02xxMn08/n09y0xn01/n04A2xn01S1xn04",
+    losses: ["l3,4;l4,3 l4,5;l3,4"],
+    reply: "l6,6;l6,7 l6,7;l7,8 l7,8;l8,9 l8,9;l9,10 l9,10;l10,10",
+    forced: false,
+  },
+  {
+    source: "paired start 325 after 189 plies",
+    fen: "4 2 b 1 0 4 0 0 30 n02xxmn02d0xn05/n05a0xn05/n08xxmn02/n11/n11/n06E0xn04/n04S0xn06/n05y0xn01A0xn03/n07s0xn03/n08xxMxxmD0M/n07Y1xxxMn01e0x",
+    losses: ["l1,5;l0,6 l9,9;l8,8"],
+    reply:
+      "l9,10;l9,9 l9,9;l8,8 l8,8;l8,9 l10,7;l9,7 l9,7;l8,8 l8,8;l10,10 l9,9;l10,10",
+    forced: false,
+  },
+  {
+    source: "paired start 740 after 13 plies",
+    fen: "3 2 b 1 0 5 0 1 8 n03y0xn02a0xn04/n02xxmn03e0xn04/n01xxmn02s0xn06/n06xxmn04/n05xxmn05/n06xxmD0xn02xxQ/n03d0xn01xxMn05/n04xxMn06/n01E0xn06xxMn02/n06S0xn04/n04A0xn02Y0xn03",
+    losses: ["l2,4;l1,2;l1,1 l1,1;l0,0"],
+    reply: "l5,7;l5,6 l5,6;l6,7 l6,7;l7,8 l9,6;l7,8;l8,9 l8,9;l9,9 l9,9;l10,10",
+    forced: false,
+  },
+  {
+    source: "paired start 425 after 85 plies",
+    fen: "3 2 w 1 0 5 0 0 17 n03y0xs1xn06/n03d0xn07/xxMn01xxma0xn07/n08xxmn02/n03E0xn01xxmn05/n04e0xn01Y0xn04/n05xxMn05/n04xxMn01S0xn04/n11/n01D0xn09/n04A1xn04xxMn01",
+    losses: ["l10,9;l10,10"],
+    reply: "l1,3;l2,2 l2,2;l1,1 l1,1;l2,0 l2,0;l1,0 l1,0;l0,0 l1,1;l0,0",
+    forced: false,
+  },
+  {
+    source: "paired start 494 after 105 plies",
+    fen: "2 4 w 1 0 5 0 0 19 n03y0xs2xn01a1xn04/n03E0xn07/n02xxmn04xxmn03/n11/n05xxmn05/n11/n06xxUn04/n04xxMe0xA0xn04/n06S0xn02Y0xn01/n09D0Mn01/n10d0x",
+    losses: ["l7,4;l7,3"],
+    reply: "l7,5;l8,5 l8,5;l9,6 l9,6;l9,7 l9,7;l9,9;l8,10 l10,10;l9,9 l9,9;l10,10",
+    forced: false,
+  },
+  {
+    source: "paired start 531 after 70 plies",
+    fen: "3 0 b 1 0 5 0 0 16 n02xxmn08/n07xxmn03/n01xxmn01d0xn07/n11/s0xn01y0xe0xa0xxxmn01xxmn03/E0xn03D0Mn06/xxMn10/n03S0xn02xxMn04/n04Y0xn06/n11/n02xxMn01A2xn06",
+    losses: ["l4,5;l3,4"],
+    reply: "l7,3;l5,4;l4,5 l4,5;l3,4 l3,4;l3,3 l3,3;l2,2 l2,2;l1,1 l1,1;l0,0",
+    forced: false,
+  },
+  {
+    source: "paired start 685 after 112 plies",
+    fen: "3 4 w 1 0 5 0 0 19 n03y1xn03e0xn02d0x/n04s0xn02xxmD0mn02/n05xxmxxMn04/n11/n04Y0xa0xn05/n07S0xn03/n05xxMA0xn04/n09xxMn01/n11/n11/n03E0xn07",
+    losses: ["l7,9;l8,8"],
+    reply: "l0,10;l0,9 l0,9;l0,8 l1,4;l1,5 l1,5;l1,7;l0,8 l0,8;l1,9 l1,9;l0,10",
+    forced: false,
+  },
+  {
+    source: "paired start 51 after 140 plies",
+    fen: "2 4 b 1 0 5 0 0 24 E0xxxmD0mn06d0xn01/n03s0xn07/n06xxmn04/n07a0xn03/n11/n11/n04A0xn06/n04xxMS0xxxMn04/n01xxMn09/n06Y0xn01y0xn02/e0xn10",
+    losses: ["l2,6;l1,7"],
+    reply: "l0,0;l1,0 l0,2;l1,1 l1,1;l0,0 l0,0;l0,1 l0,1;l0,0",
+    forced: false,
+  },
+  {
+    source: "paired start 193 after 69 plies",
+    fen: "1 0 b 1 0 5 1 0 12 n02xxmn04e0xn03/n02xxmn08/n01D0xn01s0xn07/n07xxmn03/n05xxmd0Uxxmn03/n06a0xn01S0xn02/n03xxMy0xxxMn01xxMn03/n11/n11/n08xxMn02/n03E0xA2xn02Y0xn03",
+    losses: ["l0,2;l0,1"],
+    reply: "l5,8;l4,6;l4,5 l2,1;l1,2 l1,2;l1,1 l1,1;l0,0 l0,0;l0,1 l0,1;l0,0",
+    forced: false,
+  },
+  {
+    source: "paired start 222 after 113 plies",
+    fen: "4 2 b 1 0 5 0 0 20 n10D0x/n09d0mn01/n02xxmn08/n04s0xa0xxxmn04/n02y0xn08/n02E0xn08/n05xxMY0xn01e0xn02/n11/n03xxMn07/n08xxMn02/n04A1xn01S2xn04",
+    losses: ["l3,6;l2,6"],
+    reply: "l6,6;l5,6 l5,6;l4,6 l4,6;l3,7 l3,7;l1,9 l0,10;l1,9 l1,9;l0,10",
+    forced: false,
+  },
+  {
+    source: "paired start 323 after 210 plies",
+    fen: "4 3 w 1 0 5 0 0 33 n11/n03xxms0xa0xn05/n09xxmn01/n11/xxMn02y0xn01E0xn05/n01Y0xn02xxMn01e0xn04/n07S0xn03/n11/n10d0x/n09D0xn01/n04A1xn03xxMn02",
+    losses: ["l10,8;l9,9"],
+    reply: "l5,6;l5,7 l5,7;l6,8 l6,8;l7,9 l7,9;l9,9;l8,9 l8,10;l9,9 l9,9;l10,10",
+    forced: false,
+  },
+  {
+    source: "paired start 484 after 62 plies",
+    fen: "1 3 w 1 0 4 0 0 15 d0xn10/D0mxxmn03s0xn05/n03y0xn07/n02xxmn08/n07xxmn03/n03Y0xa0xn03e0xn02/n03xxMn01xxMn05/n11/n02xxMn02S0xn02xxMn02/n11/n03E0xA1xn06",
+    losses: ["l5,3;l6,2 l8,8;l9,9"],
+    reply: "l5,8;l6,8 l1,5;l0,4 l0,4;l1,3 l1,3;l1,2 l0,0;l0,1 l1,2;l1,0;l0,0 l1,1;l0,0",
+    forced: false,
+  },
+  {
+    source: "paired start 552 after 75 plies",
+    fen: "2 4 b 0 0 4 0 0 18 E0xn03s1xn03xxmn02/n01xxmn06xxmn02/n01D0mn09/n04xxmn02Y0xn03/n06y0xn04/n06a0xn04/n02e0xxxMn07/n05S0xn01xxMn03/n11/n11/n04A1xn05d0x",
+    losses: ["l10,10;l9,9 l3,4;l3,3"],
+    reply: "l0,0;l0,1 l2,1;l1,0 l1,0;l0,0 l0,0;l1,1 l1,1;l0,0",
+    forced: false,
+  },
   {
     source: "game 102 after 87 plies",
     fen: "1 4 w 1 0 3 1 0 13 y0xn04d1xn05/n11/n03xxma0xn03Y0xn02/n03s0xn02xxmn04/n04D0mn06/n10e0x/n03A0xS0xn06/n04xxMn02xxMn03/n03xxMn07/n08xxMn02/n03E0xn07",
@@ -350,7 +620,144 @@ const earlierDefenses = [
   },
 ];
 
+const spiritReply910 =
+  "l1,4;l2,5 l2,5;l3,6 l3,6;l4,7 l4,7;l5,7 l5,7;l7,9;l8,8 l5,7;l6,6 l6,6;l8,8;l9,9 l9,9;l10,10";
+
 const losingTurns = [
+  {
+    source: "Pro defense at start 971 before the final mana move, blocking the pickup",
+    mode: "pro",
+    fen: "3 0 b 1 0 5 1 0 14 n01xxmn09/n03xxmn05D0xn01/n04s0xn06/n07y0xn03/n04e0xxxmn01xxmn03/n06a0xd0Un03/n03xxMn01xxMn05/n06S0xn04/n05xxMn01Y0xn03/n03A0xn07/n03E1xn05xxMn01",
+    loss: "l1,3;l0,2",
+    reply:
+      "l7,6;l6,7 l1,9;l2,8 l6,7;l4,7;l3,8 l6,7;l5,8 l5,8;l3,8;l2,8 l2,8;l1,9 l1,9;l0,10",
+  },
+  {
+    source: "fast defense at start 201 after 79 plies, checking a three-push reply",
+    mode: "fast",
+    fen: "2 2 b 1 0 5 2 0 12 d0xn08xxmn01/n03s0xn07/n05xxmn02xxmn02/n11/n04a0xn01xxme0xn03/n07xxmn03/n11/n03xxMn07/n03E0xS0xn01xxMn04/n01y0xxxMn08/D0xxxMn02A1xn02Y0xn03 11",
+    loss: "l4,6;l5,6",
+    reply:
+      "l8,4;l7,5 l7,5;l5,7;l4,6 l7,5;l6,6 l6,6;l5,7 l5,7;l4,8 l4,8;l2,8;l1,9 l4,8;l3,7 l3,7;l1,9;l0,10 l10,1;l10,0",
+  },
+  {
+    source: "fast defense at start 29 after 90 plies, keeping the Drainer in range",
+    mode: "fast",
+    fen: "3 2 b 0 0 0 0 0 14 n03y0xn07/n11/n02xxmn01a0xn03xxmn02/n03xxmd0xn06/n05xxmn05/n04e0xn06/s0xn02D0MA0xS0xn05/n01xxMn03xxMY0xn04/n08xxMn02/n11/n03E0xn07 1",
+    loss: "l0,3;l1,2 l3,4;l4,4 l6,0;l7,0 l1,2;l1,1 l4,4;l5,5 l2,2;l1,2",
+    reply:
+      "l6,3;l7,2 l7,2;l8,1 l8,1;l9,0 l9,0;l10,0 l6,5;l6,6 l6,6;l8,8;l9,9 l9,9;l10,10",
+  },
+  {
+    source:
+      "fast defense at start 613 after 38 plies, blocking the Drainer and final point",
+    mode: "fast",
+    fen: "4 3 w 0 0 1 0 0 13 n01xxmn01y0xn07/n11/n11/n06xxmn04/n07xxmn03/n04xxMn01a0xn03e0x/n03s0xn03d0mn03/n01xxMn01A0xn07/n04S0xn01E0xn04/n11/n05D0xn01Y0xn03",
+    loss: "l8,4;l8,3 l10,5;l9,4 l9,4;l9,3 l8,3;l7,1;l8,0 l9,3;l8,2 l8,0;l7,0",
+    reply: "l6,7;l7,7 l7,7;l8,8 l8,8;l9,9 l9,9;l10,10 l0,1;l0,0",
+  },
+  {
+    source:
+      "fast defense at start 920 after 42 plies, stopping the guarded supermana carrier",
+    mode: "fast",
+    fen: "1 3 w 0 0 0 0 0 15 n03y0xs1xn02e0xn03/n05Y0xn05/n03xxmn04xxmn02/n04d0Ua0xxxmn04/n02E0xn02xxmn05/n09S0xn01/n03xxMn07/n05D0xA0xn04/n02xxMn05xxMn02/n11/n11",
+    loss: "l5,9;l4,8 l4,8;l2,8;l3,7 l4,2;l5,2 l7,5;l6,5 l6,5;l5,5 l7,6;l6,5 l8,2;l7,3",
+    reply: "l3,4;l3,3 l3,3;l2,2 l2,2;l1,1 l1,1;l0,0",
+  },
+  {
+    source:
+      "fast defense at start 410 after 22 plies, boosting the Mystic to remove the carrier",
+    mode: "fast",
+    fen: "3 3 b 0 0 0 0 1 12 n01d0xn05e0xn03/n02xxmn08/n11/n06xxmn04/n03s0xa0xxxmn01xxmn03/y0xn09Y0x/n03xxMS0xA0xn05/n11/n09xxMn01/n02E0xn05D0Mn02/n11",
+    loss: "l5,0;l4,1 l4,3;l5,4 l4,1;l5,2 l5,4;l3,6;l2,7 l5,2;l4,3 l0,1;l1,1 l4,3;l6,5 l1,2;l0,1",
+    reply:
+      "l9,8;l8,9 l8,9;l9,9 l9,9;l10,10 l6,4;l7,5 l7,5;l7,6 l7,6;l9,8;l10,9 l10,9;l10,10",
+  },
+  {
+    source:
+      "normal defense at start 410 after 22 plies, boosting the Mystic to remove the carrier",
+    mode: "normal",
+    fen: "3 3 b 0 0 0 0 1 12 n01d0xn05e0xn03/n02xxmn08/n11/n06xxmn04/n03s0xa0xxxmn01xxmn03/y0xn09Y0x/n03xxMS0xA0xn05/n11/n09xxMn01/n02E0xn05D0Mn02/n11",
+    loss: "l5,0;l4,1 l4,3;l5,4 l0,1;l1,2 l1,2;l1,1 l1,1;l0,0 l5,4;l3,6;l2,7 l2,7;l1,6",
+    reply:
+      "l9,8;l8,9 l8,9;l9,9 l9,9;l10,10 l6,4;l7,5 l7,5;l7,6 l7,6;l9,8;l10,9 l10,9;l10,10",
+  },
+  {
+    source: "fast defense at start 463 after 79 plies, blocking the recovering Drainer",
+    mode: "fast",
+    fen: "1 4 w 0 0 0 0 0 15 n05d1xn05/n08xxmn02/xxmn04y0xn05/n03S0xxxmn06/n05xxmn01xxmn03/n03Y0xn03e0xn02a0x/n03s0xn01xxMn01xxMn03/n04xxMn06/n11/n03A0xn07/n03E0xn01D0xn05",
+    loss: "l10,3;l9,4 l9,4;l8,3 l10,5;l9,4 l8,3;l6,3 l6,3;l5,2 l9,4;l8,3 l7,4;l8,3",
+    reply: "l0,5;l1,6 l1,6;l1,7 l1,7;l1,8 l1,8;l1,9 l1,9;l0,10",
+  },
+  {
+    source:
+      "fast defense at start 625 after 79 plies, displacing the two-point carrier",
+    mode: "fast",
+    fen: "2 3 w 0 0 0 0 0 17 n07e0xn03/n11/n02xxmn05xxmn02/y0xn03xxmn06/n05xxmn01E0xn03/n11/n03xxMn01S0xn01A0xn01a0xn01/n02xxMn02Y0xn02d0Mn02/n11/n04s0xn03xxMn02/n05D0xn05",
+    loss: "l6,5;l7,6 l7,6;l7,8;l7,7 l10,5;l9,6 l4,7;l5,7 l6,7;l7,8 l9,6;l9,7 l9,8;l8,9",
+    reply: "l7,7;l8,8 l8,8;l9,9 l9,9;l10,10",
+  },
+  {
+    source:
+      "fast defense at start 906 after 83 plies, denying the Spirit a three-point finish",
+    mode: "fast",
+    fen: "0 2 w 0 0 0 0 2 17 n05d1xn05/n02xxmn07xxm/n04a0xn02xxmn03/n04s0xn06/n02A0xn02xxmn05/n02xxmn02xxUn05/n04S0xxxMY0xxxMn01e0xn01/n11/n05y0xn05/n02xxMn05xxMn02/E0xn04D1xn05",
+    loss: "l4,2;l5,3 l5,3;l4,4 l4,4;l5,4 l6,4;l7,4 l7,4;l6,3 l6,3;l5,5;l5,6 l9,8;l10,9",
+    reply:
+      "l3,4;l4,3 l4,3;l5,3 l5,3;l6,2 l6,2;l7,1 l7,1;l9,2;l10,1 l7,1;l8,0 l8,0;l10,0;l9,1 l8,0;l10,1;l10,0 l1,10;l0,10",
+  },
+  {
+    source:
+      "fast defense at start 451 after 22 plies, preventing the Spirit from boosting the Drainer",
+    mode: "fast",
+    fen: "3 0 b 0 0 0 0 0 12 n03y0xn05xxmn01/n02xxmn08/n01xxmn03s0xn05/n06xxmn04/n06a0xxxmd0xn02/n11/n03D0Mn01xxMn05/n02E0xn01A0xS0xn02xxMn02/n03xxMe0xn03Y0xn02/n11/n11",
+    loss: "l4,6;l5,7 l4,8;l5,8 l0,3;l0,2 l2,5;l1,4 l8,4;l9,4 l9,4;l7,4 l0,9;l0,10",
+    reply: "l7,5;l6,3;l5,2 l5,2;l4,1 l4,1;l3,0 l3,0;l2,1 l2,1;l1,1 l1,1;l0,0",
+  },
+  {
+    source:
+      "fast defense at start 625 after 86 plies, blocking the Drainer beside the pool",
+    mode: "fast",
+    fen: "3 3 b 0 0 0 0 0 18 n05d1xa0xn04/n08xxmD0xn01/n03xxmy0xn06/n07xxUn03/n05xxmn05/n01E0xn02s0xn06/n02e0xxxMn01Y0xn05/n11/n07xxMn03/n02xxMn04S0xn03/n04A1xn06",
+    loss: "l2,4;l2,5 l2,5;l3,6 l5,4;l6,4 l6,4;l7,4 l7,4;l9,2;l9,3 l6,2;l5,3 l1,8;l2,7",
+    reply: "l1,9;l1,8 l1,8;l2,7 l2,7;l1,8 l1,8;l1,9 l1,9;l0,10",
+  },
+  {
+    source: "paired start 407 after 57 plies, allowing time to clear a detour",
+    mode: "normal",
+    fen: "3 2 b 0 0 0 0 0 14 n05d1xn05/n01xxmxxmn08/n08xxmn02/n06xxmn04/n02y0xa0xs0xn06/n04xxMn05e0x/n04A0xn06/n03D0mn07/n03xxMn03S0xxxMn02/n07Y0xn03/E0xn10",
+    loss: "l4,3;l5,3 l5,3;l6,3 l6,3;l6,2 l4,4;l6,2;l7,1 l7,1;l8,2 l8,2;l9,1 l1,1;l0,0",
+    reply: "l10,0;l9,0 l7,3;l8,2 l8,2;l9,2 l9,2;l10,1 l10,1;l10,0",
+  },
+  {
+    source: "paired start 135 after 111 plies, allowing time to clear a detour",
+    mode: "normal",
+    fen: "3 3 w 0 0 0 0 0 17 n09D0xn01/n06xxmn04/n11/n04s0xn06/n03y0xd0Uxxmn03S0xn01/n01Y0xn01xxma0xn06/n06e0xn04/n05xxMn05/n07xxMxxMn02/n11/n02E0xn01A0xn06 7",
+    loss: "l4,9;l3,8 l0,9;l1,8 l3,8;l1,6;l2,7 l1,8;l2,7 l2,7;l1,8 l1,8;l2,9 l8,8;l7,9",
+    reply: "l4,4;l3,3 l3,3;l2,2 l2,2;l1,1 l1,1;l0,0",
+  },
+  {
+    source: "paired start 910 after 74 plies",
+    mode: "fast",
+    fen: "2 4 w 1 0 2 0 1 13 n11/n04s0xn06/n11/n11/n06a0xn04/y0xn05xxmxxMn01e0xn01/n03xxMA0xxxMn05/n04xxMn01xxmS0xn01xxmn01/n11/n04E0xD0xY0xn04/n10d0x",
+    loss: "l9,5;l8,5 l8,5;l7,6 l7,6;l7,5 l5,7;l4,8",
+    reply: spiritReply910,
+  },
+  {
+    source: "paired start 910 after 77 plies",
+    mode: "fast",
+    fen: "2 4 w 1 0 5 0 1 13 n11/n04s0xn06/n11/n11/n06a0xn04/y0xn05xxmxxMn01e0xn01/n03xxMA0xxxMn05/n04xxMD0mn01S0xn01xxmn01/n11/n04E0xn01Y0xn04/n10d0x",
+    loss: "l5,7;l4,8",
+    reply: spiritReply910,
+  },
+  {
+    source: "paired start 951 after 109 plies",
+    mode: "normal",
+    fen: "2 1 b 0 0 3 1 0 18 n03y0xn07/n02xxmn04a0xxxmn02/n05Y0xn01d0xn03/n03E0xn07/n05xxme0xxxmn03/n09s0xn01/n11/n04xxMn01A0xn01xxMn02/n02xxMn03S0xn01xxMn02/n11/D0xxxMn09",
+    loss: "l5,9;l6,8 l6,8;l8,8;l7,9 l1,7;l2,6 l1,2;l0,1",
+    reply:
+      "l8,6;l7,7 l7,7;l6,7 l6,7;l5,8 l5,8;l4,9 l4,9;l3,10 l3,10;l1,8;l1,9 l3,10;l1,9;l0,10 l10,1;l10,0",
+  },
   {
     source: "game 1133 after 117 plies",
     mode: "fast",
@@ -448,6 +855,68 @@ describe("defense before the final mana move", () => {
   afterAll(() => {
     vi.restoreAllMocks();
   });
+
+  it.each(["fast", "normal", "pro"] as const)(
+    "collects a bomb and takes the guarded supermana carrier in %s",
+    (mode) => {
+      const game = position(
+        "0 0 w 0 0 0 0 0 5 n03y0xn03e0xn03/n02xxmn08/n06a0xn04/n03s0xn01d0Uxxmn01xxmn02/n03xxmn01xxmn05/xxQn09xxQ/n03xxMA0xxxMn01xxMn03/n06xxMY0xn03/n05D0xn05/n02xxMn02S0xn05/n03E0xn07",
+      );
+      const moves = playTurn(game, mode);
+      expect(moves.some((move) => move.endsWith(";mb"))).toBe(true);
+      expect(game.itemAt({ row: 0, column: 5 })).toMatchObject({
+        mon: { kind: "drainer", color: "black", cooldown: 1 },
+      });
+      expect(game.itemAt({ row: 5, column: 5 })).toEqual({
+        kind: "mana",
+        mana: { kind: "supermana" },
+      });
+    },
+    180_000,
+  );
+
+  it.each(["fast", "normal", "pro"] as const)(
+    "uses a potion to remove the Angel and carrier while scoring in %s",
+    (mode) => {
+      const game = position(
+        "2 0 w 0 0 0 1 0 13 n11/n02xxmn01s0xn06/n11/n04d0Un03xxmn02/n03xxma0xxxmn05/n04y0xn06/n03xxMn01xxMn03e0xn01/n06xxMn04/n11/n01xxMn06xxMY0xn01/n03E0xA0xD1xS0xn04",
+      );
+      playTurn(game, mode);
+      expect(game.potions.white).toBe(0);
+      expect(game.scores.white).toBe(3);
+      for (const [column, kind] of [
+        [6, "angel"],
+        [5, "drainer"],
+      ] as const) {
+        expect(game.itemAt({ row: 0, column })).toMatchObject({
+          mon: { kind, color: "black", cooldown: 1 },
+        });
+      }
+    },
+    180_000,
+  );
+
+  it.each([
+    [
+      "White",
+      "3 3 w 0 0 0 1 0 17 n01d0xn01y0xn02a1xn04/n03xxmn07/n07xxmn03/n05xxmn01xxmn03/n11/n03E0xn06e0x/n03S0xn02A0xn04/n06xxMn04/n02xxMn05xxMn02/n01s0xn09/n05D0xn01Y1xn03",
+    ],
+    [
+      "Black",
+      "3 3 b 0 0 0 0 1 18 n03y1xn01d0xn05/n09S0xn01/n02xxmn05xxmn02/n04xxmn06/n04a0xn02s0xn03/E0xn06e0xn03/n11/n03xxMn01xxMn05/n03xxMn07/n07xxMn03/n04A1xn02Y0xn01D0xn01",
+    ],
+  ] as const)(
+    "finishes as %s in Normal against an empty Drainer near a pool",
+    (_, fen) => {
+      const game = position(fen);
+      const player = game.activeColor;
+      const turn = game.turnNumber;
+      playTurn(game, "normal");
+      expect(game.winner).toBe(player);
+      expect(game.turnNumber).toBe(turn);
+    },
+    60_000,
+  );
 
   it("resumes the interrupted depth within the original Fast budget in game 1133", () => {
     const interrupted = fastDefense(game1133, "l0,10;l1,9");

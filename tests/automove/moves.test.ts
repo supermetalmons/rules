@@ -10,6 +10,7 @@ import {
   KIND_DRAINER,
   KIND_SPIRIT,
   MANA_BLACK,
+  MANA_SUPER,
   MANA_WHITE,
   fastSquaresForVariant,
   makeConsumableCell,
@@ -213,6 +214,33 @@ describe("specialized packed move generation", () => {
     }
   });
 
+  it("only favors a swap when a different mana can take the regular scoring step", () => {
+    const moves = new Int32Array(MAX_MOVES);
+    const keys = new Int32Array(MAX_MOVES);
+    const swap = move([2, 2], [1, 1], 0)[0];
+    const keep = move([2, 2], [2, 1], 0)[0];
+    for (const [occupant, canScore] of [
+      [mon(KIND_ANGEL, 0, 0, 1), false],
+      [mon(KIND_DRAINER, 0, 0, 1), true],
+      [0, true],
+    ] as const) {
+      const position = packed([
+        [2, 2, mon(KIND_DRAINER, MANA_BLACK)],
+        [4, 2, mon(KIND_SPIRIT)],
+        [1, 1, makeManaCell(MANA_WHITE)],
+        [0, 9, makeManaCell(MANA_WHITE)],
+        [0, 10, occupant],
+      ]);
+      resetFastPosition(position, { whiteScore: 3, monsMoves: 3 });
+      const count = generatePoolFinishes(position, moves, keys, index(0, 0));
+      const choices = moves.subarray(0, count);
+      expect(choices).toContain(swap);
+      expect(choices).toContain(keep);
+      const priority = (move: number) => keys[choices.indexOf(move)] ?? 0;
+      expect(priority(swap) > priority(keep)).toBe(canScore);
+    }
+  });
+
   it("keeps an in-range Spirit push when an equal target appears first", () => {
     const position = packed([
       [0, 8, makeManaCell(MANA_BLACK)],
@@ -259,6 +287,38 @@ describe("specialized packed move generation", () => {
     expect(applyFastMove(position, push)).toBe(0);
     expect(position.potions[0]).toBe(0);
   });
+
+  it.each([
+    [6, MANA_WHITE, false, false],
+    [9, MANA_WHITE, false, true],
+    [9, MANA_WHITE, true, true],
+    [9, MANA_BLACK, false, true],
+    [9, MANA_BLACK, true, false],
+    [9, MANA_SUPER, true, false],
+  ] as const)(
+    "orders the Drainer boost with Spirit column %i, load %i and separate mana step %s",
+    (column, load, separateStep, boost) => {
+      const moves = new Int32Array(MAX_MOVES);
+      const keys = new Int32Array(MAX_MOVES);
+      const step = move([7, 7], [8, 7], 0)[0];
+      const placements: Placement[] = [
+        [10, column, mon(KIND_SPIRIT)],
+        [7, 7, mon(KIND_DRAINER, load)],
+        [8, 8, makeManaCell(MANA_WHITE)],
+      ];
+      if (separateStep) placements.push([9, 10, makeManaCell(MANA_WHITE)]);
+      const position = packed(placements);
+      resetFastPosition(position, { whiteScore: 3 });
+      const priority = (count: number) => {
+        const slot = moves.subarray(0, count).indexOf(step);
+        expect(slot).toBeGreaterThanOrEqual(0);
+        return keys[slot] ?? 0;
+      };
+      const regular = priority(generateMoves(position, moves, keys));
+      const finish = priority(generateFinishes(position, moves, keys));
+      expect(finish > regular).toBe(boost);
+    },
+  );
 
   it("only favors a last Spirit step if the turn stays open", () => {
     const position = packed([

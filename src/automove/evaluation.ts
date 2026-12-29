@@ -27,7 +27,6 @@ import {
   POOL_INDICES,
   SPIRIT_TARGETS,
   SQ_MON_BASE,
-  SQ_SUPERMANA_BASE,
   SUPERMANA_BASE_INDEX,
   cellConsumable,
   cellCooldown,
@@ -36,6 +35,7 @@ import {
   cellOccupancy,
   chebyshev,
   damagingAttackCanComplete,
+  hasCarry,
   i32,
   manaScoreValue,
   midpoint,
@@ -109,8 +109,7 @@ function buildAttackTables(squares: ArrayLike<number>) {
       for (let offset = 0; offset < mysticCount; offset += 1) {
         const origin = i32(MYSTIC_TARGETS.list, mysticStart + offset);
         if (u8(squares, origin) >= SQ_MON_BASE) continue;
-        const steps = chebyshev(index, origin);
-        if (steps < best) best = steps;
+        best = Math.min(best, chebyshev(index, origin));
       }
       mysticSteps[at * BOARD_CELLS + index] = best;
     }
@@ -121,10 +120,7 @@ function buildAttackTables(squares: ArrayLike<number>) {
       const origin = i32(DEMON_TARGETS.list, demonStart + offset);
       if (u8(squares, origin) >= SQ_MON_BASE) continue;
       const between = midpoint(at, origin);
-      const betweenSquare = u8(squares, between);
-      if (betweenSquare === SQ_SUPERMANA_BASE || betweenSquare >= SQ_MON_BASE) {
-        continue;
-      }
+      if (!squareIsRegularForMovement(u8(squares, between))) continue;
       origins.push(origin);
       betweens.push(between);
     }
@@ -273,7 +269,7 @@ export function defensePriority(root: FastPosition, child: FastPosition): number
   return priority;
 }
 
-function estimatedAttackSteps(
+export function estimatedAttackSteps(
   position: FastPosition,
   at: number,
   ownerColor: number,
@@ -300,8 +296,7 @@ function estimatedAttackSteps(
     if (!bomb) {
       if (!actionAvailable || guarded) continue;
       if (kind !== KIND_MYSTIC && kind !== KIND_DEMON) continue;
-      if (cellCooldown(cell) !== 0 || cellMana(cell) !== 0) continue;
-      if (cellConsumable(cell) !== 0) continue;
+      if (cellCooldown(cell) || hasCarry(cell)) continue;
     }
     if (bomb || kind === KIND_MYSTIC) {
       const steps = bomb
@@ -485,8 +480,7 @@ export function spiritActions(
   const cell = position.cells[spirit] ?? 0;
   if (
     cellCooldown(cell) > (active ? 0 : 1) ||
-    cellConsumable(cell) !== 0 ||
-    cellMana(cell) !== 0 ||
+    hasCarry(cell) ||
     (active && (position.manaMoves !== 0 || position.firstTurn))
   ) {
     return 0;
@@ -519,12 +513,11 @@ export function evaluateWithTables(
   manaCache?: ManaCache,
 ): number {
   const weights = tables.weights;
+  const { active, whiteScore, blackScore } = position;
   const { cells, squares, monLocations, manaIndices, potions } = position;
   let value =
-    (position.whiteScore - position.blackScore) * weights.scoreUnit +
-    (tables.scoreShape[
-      position.whiteScore * SCORE_SHAPE_STRIDE + position.blackScore
-    ] ?? 0) +
+    (whiteScore - blackScore) * weights.scoreUnit +
+    (tables.scoreShape[whiteScore * SCORE_SHAPE_STRIDE + blackScore] ?? 0) +
     ((potions[0] ?? 0) - (potions[1] ?? 0)) * weights.potion;
 
   const drainerWhite = i32(monLocations, monId(KIND_DRAINER, 0));
@@ -532,11 +525,11 @@ export function evaluateWithTables(
   const readyWhite = cellCooldown(u16(cells, drainerWhite)) ? -1 : drainerWhite;
   const readyBlack = cellCooldown(u16(cells, drainerBlack)) ? -1 : drainerBlack;
   const remaining = MONS_MOVES_PER_TURN - position.monsMoves;
-  const inactive = position.active ^ 1;
-  const inactiveScore = inactive === 0 ? position.whiteScore : position.blackScore;
+  const inactive = active ^ 1;
+  const inactiveScore = inactive === 0 ? whiteScore : blackScore;
   const windowTracking = winsNextTurnThreat !== 0 && inactiveScore + 3 >= TARGET_SCORE;
-  const needWhite = TARGET_SCORE - position.whiteScore;
-  const needBlack = TARGET_SCORE - position.blackScore;
+  const needWhite = TARGET_SCORE - whiteScore;
+  const needBlack = TARGET_SCORE - blackScore;
   let tripTurnsWhite = RACE_MAX_TURNS;
   let tripTurnsBlack = RACE_MAX_TURNS;
   let carrierPoints = 0;
@@ -544,21 +537,20 @@ export function evaluateWithTables(
     manaCache === undefined
       ? summarizeMana(position, tables, readyWhite, readyBlack)
       : manaCache.get(position, tables, readyWhite, readyBlack);
+  const { white, black } = summary;
   value += summary.value;
-  const { manaStepTurnsWhite, manaStepTurnsBlack } = summary;
-  const steals = inactive === 0 ? summary.adjacentWhite : summary.adjacentBlack;
-  const activeAssists = inactive === 0 ? summary.assistsBlack : summary.assistsWhite;
-  const inactiveAssists = inactive === 0 ? summary.assistsWhite : summary.assistsBlack;
+  const { adjacent: steals, assists: inactiveAssists } = inactive === 0 ? white : black;
+  const activeAssists = (inactive === 0 ? black : white).assists;
   if (steals || activeAssists || inactiveAssists) {
-    const points = spiritPoints(position, position.active, steals, activeAssists);
+    const points = spiritPoints(position, active, steals, activeAssists);
     const reply = spiritPoints(position, inactive, 0, inactiveAssists);
     value +=
-      (position.active === 0 ? 1 : -1) *
+      (active === 0 ? 1 : -1) *
       ((points >> 1) * weights.spiritManaSteal +
         ((points & 1) - reply) * weights.spiritManaAssist);
   }
-  if (manaStepTurnsWhite <= 2 && needWhite <= 1) value += weights.manaStepWinThreat;
-  if (manaStepTurnsBlack <= 2 && needBlack <= 1) value -= weights.manaStepWinThreat;
+  if (white.stepTurns <= 2 && needWhite <= 1) value += weights.manaStepWinThreat;
+  if (black.stepTurns <= 2 && needBlack <= 1) value -= weights.manaStepWinThreat;
 
   for (let color = 0; color < COLOR_COUNT; color += 1) {
     const sign = color === 0 ? 1 : -1;
@@ -576,29 +568,25 @@ export function evaluateWithTables(
             weights.faintCooldownStep * cooldown);
       }
       const square = squares[index] ?? 0;
-      if (cooldown === 0 && square < SQ_MON_BASE) {
-        value += sign * weights.activeMon;
-      }
+      if (!cooldown && square < SQ_MON_BASE) value += sign * weights.activeMon;
 
       const carriedMana = cellMana(cell);
-      if (carriedMana !== 0) {
-        const points = manaScoreValue(carriedMana, color);
-        const poolDistance = POOL_DISTANCE[index] ?? 0;
+      const points = carriedMana && manaScoreValue(carriedMana, color);
+      if (points) {
+        const poolDistance = u8(POOL_DISTANCE, index);
         value +=
           sign *
           ((tables.carrierCloseToPool[poolDistance] ?? 0) +
             points * weights.carrierPointBonus);
         if (carriedMana === MANA_SUPER) value += sign * weights.supermanaCarrier;
-        if (color === position.active && poolDistance <= remaining) {
+        if (color === active && poolDistance <= remaining) {
           value += sign * weights.carrierScoresThisTurn * points;
-        } else if (color !== position.active && poolDistance <= MONS_MOVES_PER_TURN) {
+        } else if (color !== active && poolDistance <= MONS_MOVES_PER_TURN) {
           value += sign * weights.carrierScoresNextTurn * points;
           if (points > carrierPoints) carrierPoints = points;
         }
-        const ownScore = color === 0 ? position.whiteScore : position.blackScore;
-        if (points >= TARGET_SCORE - ownScore) {
+        if (points >= (color === 0 ? needWhite : needBlack))
           value += sign * weights.winningCarrier;
-        }
       } else if (cellConsumable(cell) === CONS_BOMB) {
         value += sign * weights.bomb;
       }
@@ -606,80 +594,60 @@ export function evaluateWithTables(
       if (cooldown !== 0) continue;
 
       if (kind === KIND_DRAINER) {
-        let plan = 0;
-        const minMana =
-          color === 0 ? summary.nearestManaWhite : summary.nearestManaBlack;
-        const onePointTrip =
-          color === 0 ? summary.onePointPickupWhite : summary.onePointPickupBlack;
-        const twoPointTrip =
-          color === 0 ? summary.twoPointPickupWhite : summary.twoPointPickupBlack;
-        const empty = !carriedMana && !cellConsumable(cell);
-        const tripBudget = color === position.active ? remaining : MONS_MOVES_PER_TURN;
+        const { nearest, onePointTrip, twoPointTrip } = color === 0 ? white : black;
+        const empty = !hasCarry(cell);
+        const budget = color === active ? remaining : MONS_MOVES_PER_TURN;
         const guarded = awakeAngelGuards(position, color, index);
-        let tripTable =
-          carriedMana !== 0 &&
-          manaScoreValue(carriedMana, color) === 2 &&
-          (color === position.active || guarded)
-            ? tables.drainerTripTwoPoint
-            : tables.drainerTrip;
-        let tripSteps = carriedMana
+        const carriedDouble = points === 2 && (color === active || guarded);
+        const tripSteps = carriedMana
           ? u8(POOL_DISTANCE, index)
           : empty
             ? onePointTrip
             : UNREACHABLE_DISTANCE;
-        if (
-          empty &&
-          twoPointTrip < UNREACHABLE_DISTANCE &&
-          (onePointTrip >= UNREACHABLE_DISTANCE ||
-            i32(tables.drainerTripTwoPoint, Math.max(0, twoPointTrip - tripBudget)) -
-              i32(tables.tripStep, twoPointTrip) >
-              i32(tables.drainerTrip, Math.max(0, onePointTrip - tripBudget)) -
-                i32(tables.tripStep, onePointTrip))
-        ) {
-          tripTable = tables.drainerTripTwoPoint;
-          tripSteps = twoPointTrip;
+        let excess = Math.max(0, tripSteps - budget);
+        let plan =
+          i32(carriedDouble ? tables.drainerTripTwoPoint : tables.drainerTrip, excess) -
+          i32(tables.tripStep, tripSteps);
+        if (empty && twoPointTrip < UNREACHABLE_DISTANCE) {
+          const extra = Math.max(0, twoPointTrip - budget);
+          const alternative =
+            i32(tables.drainerTripTwoPoint, extra) - i32(tables.tripStep, twoPointTrip);
+          if (onePointTrip >= UNREACHABLE_DISTANCE || alternative > plan) {
+            plan = alternative;
+            excess = extra;
+          }
         }
-        plan -= tables.tripStep[tripSteps] ?? 0;
-        const tripExcess = Math.max(0, tripSteps - tripBudget);
-        const tripTurns = 1 + Math.ceil(tripExcess / MONS_MOVES_PER_TURN);
-        if (color === 0) tripTurnsWhite = Math.min(tripTurnsWhite, tripTurns);
-        else tripTurnsBlack = Math.min(tripTurnsBlack, tripTurns);
-        plan += tripTable[tripExcess] ?? 0;
-        plan += tables.drainerCloseToMana[minMana] ?? 0;
-        plan +=
-          tables.drainerCloseToOwnPool[
-            OWN_POOL_DISTANCE[color * BOARD_CELLS + index] ?? 0
-          ] ?? 0;
-        plan +=
-          tables.drainerCloseToSupermana[chebyshev(index, SUPERMANA_BASE_INDEX)] ?? 0;
-        if (
-          empty &&
-          color === position.active &&
-          Math.min(onePointTrip, twoPointTrip) <= remaining
-        ) {
+        const turns = 1 + Math.ceil(excess / MONS_MOVES_PER_TURN);
+        if (color === 0) tripTurnsWhite = Math.min(tripTurnsWhite, turns);
+        else tripTurnsBlack = Math.min(tripTurnsBlack, turns);
+        const home = u8(OWN_POOL_DISTANCE, color * BOARD_CELLS + index);
+        plan += i32(tables.drainerCloseToMana, nearest);
+        plan += i32(tables.drainerCloseToOwnPool, home);
+        plan += i32(
+          tables.drainerCloseToSupermana,
+          chebyshev(index, SUPERMANA_BASE_INDEX),
+        );
+        const fastest = Math.min(onePointTrip, twoPointTrip);
+        if (empty && color === active && fastest <= remaining)
           plan += weights.drainerPickupScoresThisTurn;
-        }
         value += sign * plan;
         const threatSteps = estimatedAttackSteps(position, index, color, guarded);
-        const carrying = carriedMana !== 0;
         const bucket =
-          color !== position.active || remaining === 0
+          color !== active || remaining === 0
             ? THREAT_BUCKET_EXPOSED
             : remaining >= THREAT_SPARE_MOVES
               ? THREAT_BUCKET_SPARE
               : THREAT_BUCKET_FEW;
-        const row = (carrying ? THREAT_BUCKETS : 0) + bucket;
+        const row = (carriedMana ? THREAT_BUCKETS : 0) + bucket;
         if (threatSteps === 0) {
           value -= sign * (tables.threatImmediate[row] ?? 0);
         } else if (
-          threatSteps <= (color === position.active ? MONS_MOVES_PER_TURN : remaining)
+          threatSteps <= (color === active ? MONS_MOVES_PER_TURN : remaining)
         ) {
           value -=
             sign * (tables.threatWalk[row * THREAT_WALK_STRIDE + threatSteps] ?? 0);
         }
-        if (guarded) {
-          value += sign * weights.angelGuardingDrainer;
-        }
+        if (guarded) value += sign * weights.angelGuardingDrainer;
       } else if (kind === KIND_ANGEL) {
         const own = color === 0 ? drainerWhite : drainerBlack;
         if (own >= 0) {
@@ -692,8 +660,7 @@ export function evaluateWithTables(
           if (enemyIndex < 0) continue;
           const enemyCell = cells[enemyIndex] ?? 0;
           if (cellCooldown(enemyCell) !== 0) continue;
-          const distance = chebyshev(index, enemyIndex);
-          if (distance < nearestEnemy) nearestEnemy = distance;
+          nearestEnemy = Math.min(nearestEnemy, chebyshev(index, enemyIndex));
         }
         value += sign * (tables.spiritCloseToEnemy[nearestEnemy] ?? 0);
         if (square >= SQ_MON_BASE) value -= sign * weights.spiritOnOwnBase;
@@ -714,27 +681,21 @@ export function evaluateWithTables(
     // A side that has already spent its free mana step this turn needs one more turn to
     // deliver by that channel.
     const stepUsed = position.manaMoves > 0 ? 1 : 0;
-    const stepWhite = manaStepTurnsWhite + (position.active === 0 ? stepUsed : 0);
-    const stepBlack = manaStepTurnsBlack + (position.active === 1 ? stepUsed : 0);
+    const stepWhite = white.stepTurns + (active === 0 ? stepUsed : 0);
+    const stepBlack = black.stepTurns + (active === 1 ? stepUsed : 0);
     const tauWhite = Math.min(tripTurnsWhite, stepWhite);
     const tauBlack = Math.min(tripTurnsBlack, stepBlack);
     // Half-turns: the side to move starts its count now, the other side one half-turn later.
-    const half =
-      tauBlack * 2 +
-      (position.active === 1 ? 0 : 1) -
-      (tauWhite * 2 + (position.active === 0 ? 0 : 1));
+    const half = 2 * (tauBlack - tauWhite) + (active === 0 ? 1 : -1);
     const clamped = Math.max(-RACE_SPAN, Math.min(RACE_SPAN, half));
     value += tables.race[clamped + RACE_SPAN] ?? 0;
   }
 
   if (windowTracking) {
     const inactiveDrainer = inactive === 0 ? drainerWhite : drainerBlack;
-    let pickupNext = false;
-    if (inactiveDrainer >= 0) {
-      const cell = cells[inactiveDrainer] ?? 0;
-      pickupNext =
-        cellCooldown(cell) <= 1 && cellMana(cell) === 0 && cellConsumable(cell) === 0;
-    }
+    const runner = u16(cells, inactiveDrainer);
+    const pickupNext =
+      inactiveDrainer >= 0 && cellCooldown(runner) <= 1 && !hasCarry(runner);
     let pickupPoints = 0;
     let pickupBestAdjacentOwn = false;
     let manaMoveCount = 0;

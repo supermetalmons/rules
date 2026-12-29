@@ -53,7 +53,7 @@ type CorpusManifest = {
     readonly retainedRegressionStates: number;
     readonly completeGameStates: number;
   };
-  readonly changesFromV21: {
+  readonly changesFromV23: {
     readonly fastObservations: number;
     readonly normalObservations: number;
     readonly proObservations: number;
@@ -84,10 +84,10 @@ function archivedPlayResultKind(result: ReturnType<Game["playFen"]>): number {
 }
 
 const corpusDirectory = fileURLToPath(
-  new URL("../../test-data/automove-decisions/v22/", import.meta.url),
+  new URL("../../test-data/automove-decisions/v24/", import.meta.url),
 );
 const previousCorpusDirectory = fileURLToPath(
-  new URL("../../test-data/automove-decisions/v21/", import.meta.url),
+  new URL("../../test-data/automove-decisions/v23/", import.meta.url),
 );
 const manifest = JSON.parse(
   readFileSync(join(corpusDirectory, "manifest.json"), "utf8"),
@@ -343,7 +343,7 @@ describe("automove decision corpus", () => {
     180_000,
   );
 
-  it("validates the v22 manifest and corpus identity", () => {
+  it("validates the v24 manifest and corpus identity", () => {
     const ids = states.map((state) => state.id);
     const initialStates = states.filter(
       (state) => state.source.kind === "initial-variant",
@@ -354,7 +354,7 @@ describe("automove decision corpus", () => {
 
     expect(manifest).toMatchObject({
       schemaVersion: 1,
-      corpusVersion: "automove-decisions-v22",
+      corpusVersion: "automove-decisions-v24",
       description: expect.any(String),
       fixedClockNowMs: 0,
       corpusFile: "decisions.jsonl",
@@ -365,21 +365,21 @@ describe("automove decision corpus", () => {
         retainedRegressionStates: 1,
         completeGameStates: 5,
       },
-      changesFromV21: {
-        fastObservations: 13,
-        normalObservations: 13,
-        proObservations: 13,
-        addedStates: 5,
+      changesFromV23: {
+        fastObservations: 7,
+        normalObservations: 9,
+        proObservations: 10,
+        addedStates: 0,
       },
       candidate: {
         sourceTreeSha256:
-          "00c54aa4d4f6f1174cd2f07c613e8d243cad51e04f4e58b782e3f39d2d5c6b4b",
+          "6a76424c105ec0336d068a3adc7d302507c9de5b2f33ae699781cdbb08c6aee7",
         publicBundleSha256:
-          "2530c6c5b2b80fc2d6bbaf0346ad24835d74fbf7618e60b733ea03c04c343e67",
+          "f4d62a0ef6c661d302b2fd0e83418e0e284e54aa6f19dacf6ef09d4ea433cf18",
         baselineBundleSha256:
-          "a986e775210494d2ee054e34baf9d17f1067c0d6ca9cddccc0118b9f765abf78",
+          "ed0e426ee94f06d238e6656238052a36de866fc5aec09b526a69dce9be4f6ad8",
         matchRunnerSha256:
-          "693fd3d8a91f140993e0bf94c01b284f7ec4204b6de3e95944c7b7882e6c040f",
+          "e0f2da20eddeffe4e1b75c1caacf7613d179133e439d6539591055e130f215d6",
       },
     });
     expect(corpusBytes.byteLength).toBe(manifest.corpusBytes);
@@ -407,17 +407,16 @@ describe("automove decision corpus", () => {
     ).toBe(true);
   });
 
-  it("preserves the v21 inputs and changes all 39 previous decisions", () => {
-    const original = states.slice(0, previousStates.length);
+  it("preserves every v23 input and accounts for the changed decisions by mode", () => {
     const input = ({ id, variant, source, fen }: CorpusState) => ({
       id,
       variant,
       source,
       fen,
     });
-    expect(original.map(input)).toEqual(previousStates.map(input));
+    expect(states.map(input)).toEqual(previousStates.map(input));
     for (const preference of PREFERENCES) {
-      const changed = original.filter(
+      const changed = states.filter(
         (state, i) =>
           !isDeepStrictEqual(
             state.decisions[preference],
@@ -425,23 +424,21 @@ describe("automove decision corpus", () => {
           ),
       );
       expect(changed).toHaveLength(
-        manifest.changesFromV21[`${preference}Observations`],
+        manifest.changesFromV23[`${preference}Observations`],
       );
-      expect(changed).toHaveLength(previousStates.length);
     }
   });
 
-  it("reconstructs each added decision from its recorded turns", () => {
-    const added = states.slice(previousStates.length);
-    expect(added).toHaveLength(manifest.changesFromV21.addedStates);
-    expect(added).toHaveLength(manifest.selection.completeGameStates);
+  it("reconstructs the complete-game positions from their recorded turns", () => {
+    const recorded = states.filter((state) => state.source.kind === "complete-game");
+    expect(recorded).toHaveLength(manifest.selection.completeGameStates);
     for (const [index, [gameNumber, completedTurns]] of EXTRA_STARTS.entries()) {
       const { gameVariant, turns } = recordedGame(gameNumber);
       const game = new Game({ variant: gameVariant });
       for (const input of turns.slice(0, completedTurns).flat()) {
         expect(game.playFen(input).kind).toBe("complete");
       }
-      expect(added[index]).toMatchObject({
+      expect(recorded[index]).toMatchObject({
         variant: gameVariant,
         source: { kind: "complete-game", gameNumber, completedTurns },
         fen: game.toFen(),

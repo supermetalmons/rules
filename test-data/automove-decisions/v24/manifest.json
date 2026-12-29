@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "corpusVersion": "automove-decisions-v24",
+  "description": "Fixed-clock decisions with broader turn planning, revised scoring routes and verified winning replies.",
+  "fixedClockNowMs": 0,
+  "corpusFile": "decisions.jsonl",
+  "corpusSha256": "890c36291c942f2b496e4cff617b5095f516109cb16eb26ade5435cd92acf15b",
+  "corpusBytes": 30363,
+  "orderedIdsSha256": "dda03d0f639e08a6a1592daa57af65620fdaca5914a0adc9ab70167b1adf8941",
+  "stateCount": 18,
+  "decisionCount": 54,
+  "preferenceOrder": [
+    "fast",
+    "normal",
+    "pro"
+  ],
+  "variantOrder": [
+    "Classic",
+    "SwappedManaRows",
+    "OffsetArcManaRows",
+    "CenterSpokeManaRows",
+    "AlternatingManaRows",
+    "InnerWedgeManaRows",
+    "OuterWedgeManaRows",
+    "BentCenterManaRows",
+    "OuterEdgeManaRows",
+    "SplitFlankManaRows",
+    "ForwardBridgeManaRows",
+    "CornerChainManaRows"
+  ],
+  "selection": {
+    "initialVariantStates": 12,
+    "retainedRegressionStates": 1,
+    "completeGameStates": 5
+  },
+  "sourceTreeHashMethod": "SHA-256 of sorted source-file SHA256, two spaces, path relative to src, newline.",
+  "changesFromV23": {
+    "fastObservations": 7,
+    "normalObservations": 9,
+    "proObservations": 10,
+    "addedStates": 0
+  },
+  "candidate": {
+    "sourceTreeSha256": "6a76424c105ec0336d068a3adc7d302507c9de5b2f33ae699781cdbb08c6aee7",
+    "publicBundleSha256": "f4d62a0ef6c661d302b2fd0e83418e0e284e54aa6f19dacf6ef09d4ea433cf18",
+    "baselineBundleSha256": "ed0e426ee94f06d238e6656238052a36de866fc5aec09b526a69dce9be4f6ad8",
+    "matchRunnerSha256": "e0f2da20eddeffe4e1b75c1caacf7613d179133e439d6539591055e130f215d6"
+  }
+}

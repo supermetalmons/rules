@@ -1,0 +1,469 @@
+diff --git a/src/automove/evaluation.ts b/src/automove/evaluation.ts
+index 0904ab5aac..e8197d1072 100644
+--- a/src/automove/evaluation.ts
++++ b/src/automove/evaluation.ts
+@@ -273,7 +273,7 @@ export function defensePriority(root: FastPosition, child: FastPosition): number
+   return priority;
+ }
+
+-function estimatedAttackSteps(
++export function estimatedAttackSteps(
+   position: FastPosition,
+   at: number,
+   ownerColor: number,
+diff --git a/src/automove/pool-finishes.ts b/src/automove/pool-finishes.ts
+index ffe9e29f39..ef24e4d197 100644
+--- a/src/automove/pool-finishes.ts
++++ b/src/automove/pool-finishes.ts
+@@ -12,6 +12,7 @@ import {
+   KIND_MYSTIC,
+   KIND_SPIRIT,
+   MYSTIC_TARGETS,
++  NEAREST_POOL,
+   OCC_MON,
+   POOL_DISTANCE,
+   SPIRIT_TARGETS,
+@@ -50,25 +51,21 @@ import {
+   moveModifier,
+   moveTo,
+   moveType,
++  pickupDistance,
+   walkDistance,
+   type FastPosition,
+ } from "./state.js";
+
+ function reachablePotion(position: FastPosition, steps: number): number {
+-  const { cells, monLocations, active } = position;
++  const { cells, active } = position;
+   let best = steps + 1;
+   let item = -1;
+   const token = makeConsumableCell(CONS_BOTH);
+   for (let i = cells.indexOf(token); i >= 0; i = cells.indexOf(token, i + 1)) {
+-    for (let j = active; j < monLocations.length; j += COLOR_COUNT) {
+-      const from = i32(monLocations, j);
+-      if (from < 0 || cellCooldown(u16(cells, from))) continue;
+-      const distance = chebyshev(from, i);
+-      if (distance < best) {
+-        best = distance;
+-        item = i;
+-      }
+-    }
++    const distance = pickupDistance(position, active, i);
++    if (distance >= best) continue;
++    best = distance;
++    item = i;
+   }
+   return item;
+ }
+@@ -176,6 +173,7 @@ export function generatePoolFinishes(
+   const center = midpoint(drainer, pool);
+   let extraDistance = canDrop ? 0 : Infinity;
+   let pushTarget = -1;
++  let stepPool = -1;
+   let exchange = -1;
+   let carrier = -1;
+   let pushPoints = 0;
+@@ -201,6 +199,8 @@ export function generatePoolFinishes(
+     }
+     const trip = walk + distance;
+     const step = Number(own && loose && canStep);
++    if (step && need === 2 && nearest === 1 && distance > 1)
++      stepPool = u8(NEAREST_POOL, index);
+     const reach = chebyshev(spirit, index);
+     if (
+       canDrop &&
+@@ -230,21 +230,23 @@ export function generatePoolFinishes(
+         Number(canDrop && step && route === pool && pushes > 1 && distance === 2) ||
+         (exchangeFirst ? -offset : offset) ||
+         walk - chebyshev(drainer, route);
+-      if (relativeCost < 0 || (relativeCost === 0 && preference < 0)) {
++      const releaseFirst = !loose && stepPool >= 0 && tripCost > steps;
++      if (releaseFirst || relativeCost < 0 || (relativeCost === 0 && preference < 0)) {
+         route = index;
+         routePoints = value;
+         tripCost = trip;
+       }
+     }
++    if (distance > range) continue;
++    const canCarryInstead =
++      need === 1 && route === index && trip <= steps && distance === 2 && pushes === 1;
++    if (canCarryInstead && walkDistance(position, index, pool, 2, spirit) > 2) continue;
+     const nearer =
+       points === 2 &&
+       (cells[pool] !== 0 || !loose) &&
+       distance < chebyshev(pushTarget, pool);
+     const quicker = nearer || (reach === 2 && chebyshev(spirit, pushTarget) !== 2);
+-    if (
+-      distance <= range &&
+-      (points > pushPoints || (points === pushPoints && quicker))
+-    ) {
++    if (points > pushPoints || (points === pushPoints && quicker)) {
+       pushTarget = index;
+       pushPoints = points;
+     }
+@@ -319,12 +321,6 @@ export function generatePoolFinishes(
+     pushes &&
+     pushTarget >= 0 &&
+     chebyshev(pushTarget, pool) >= pushes + manaStep;
+-  const allyBudget = collect
+-    ? steps - pushSteps(spirit, pushTarget, pool, manaStep)
+-    : -1;
+-  const spiritBudget = collect
+-    ? steps - pushSteps(potion, pushTarget, pool, manaStep)
+-    : -1;
+   const routeDistance = route < 0 ? Infinity : chebyshev(drainer, route);
+   let openRoute: boolean | undefined;
+   const count = generateMoves(position, moves, keys);
+@@ -355,9 +351,11 @@ export function generatePoolFinishes(
+           walkDistance(position, drainer, route, routeDistance) === routeDistance;
+       }
+       if (type === MOVE_MON) {
++        const via = from === spirit ? potion : spirit;
+         if (
+           collect &&
+-          chebyshev(from, potion) <= (from === spirit ? spiritBudget : allyBudget) &&
++          chebyshev(from, potion) + pushSteps(via, pushTarget, pool, manaStep) <=
++            steps &&
+           chebyshev(to, potion) < chebyshev(from, potion) &&
+           moveModifier(move) !== MOD_BOMB
+         ) {
+@@ -433,6 +431,7 @@ export function generatePoolFinishes(
+         ) {
+           key = 1;
+         } else if (
++          (from === stepPool && routePoints === 1 && tripCost < steps) ||
+           (chebyshev(from, pool) === 1 && chebyshev(to, pool) > 1) ||
+           (route >= 0 &&
+             chebyshev(drainer, from) + chebyshev(from, route) === routeDistance &&
+@@ -494,11 +493,8 @@ export function generatePoolFinishes(
+         ) {
+           const relay = to === route && next === 0 && trip <= maxTrip - 2;
+           const saveForTarget = held && multiPush && to !== pushTarget;
+-          const priority = saveForTarget
+-            ? 8_000
+-            : trip <= steps || relay
+-              ? 110_000
+-              : 20_000;
++          let priority = trip <= steps || relay ? 110_000 : 20_000;
++          if (saveForTarget) priority = 8_000;
+           key = (needsAttack ? 7_000 : priority) - distance * 32 - next;
+         } else if (
+           multiPush &&
+diff --git a/src/automove/state.ts b/src/automove/state.ts
+index a0474d2c1d..9bd5ccc115 100644
+--- a/src/automove/state.ts
++++ b/src/automove/state.ts
+@@ -257,6 +257,16 @@ class MutableFastPosition implements FastPosition {
+
+ export const FastPosition: new () => FastPosition = MutableFastPosition;
+
++export function pickupDistance(position: FastPosition, color: number, at: number) {
++  let distance = BOARD_CELLS;
++  for (let id = color; id < MON_ID_COUNT; id += COLOR_COUNT) {
++    const from = i32(position.monLocations, id);
++    if (from >= 0 && !cellCooldown(u16(position.cells, from)))
++      distance = Math.min(distance, chebyshev(from, at));
++  }
++  return distance;
++}
++
+ export function awakeAngelGuards(
+   position: FastPosition,
+   angelColor: number,
+diff --git a/src/automove/suggestion.ts b/src/automove/suggestion.ts
+index 8b97ff417f..329c452b31 100644
+--- a/src/automove/suggestion.ts
++++ b/src/automove/suggestion.ts
+@@ -1,3 +1,4 @@
++import { BOARD_CELLS, locationIndex } from "../engine/board/geometry.js";
+ import { inputArrayFen } from "../engine/codec/input.js";
+ import { FOR_AUTOMOVE_START_INPUT_OPTIONS } from "../engine/game/input-support.js";
+ import type { MonsGame } from "../engine/game/mons-game.js";
+@@ -18,39 +19,10 @@ type AutomoveSuggestion = {
+   readonly inputFen: string;
+ };
+
+-function inputTag(input: Input): number {
+-  switch (input.kind) {
+-    case "takeback":
+-      return 0;
+-    case "location":
+-      return 1;
+-    case "modifier":
+-      return 2;
+-  }
+-}
+-
+-function compareInputs(left: Input, right: Input): number {
+-  const tagOrder = inputTag(left) - inputTag(right);
+-  if (tagOrder !== 0) return tagOrder;
+-  if (left.kind === "location" && right.kind === "location") {
+-    return left.location.i - right.location.i || left.location.j - right.location.j;
+-  }
+-  if (left.kind === "modifier" && right.kind === "modifier") {
+-    return MODIFIER_RANK[left.modifier] - MODIFIER_RANK[right.modifier];
+-  }
+-  return 0;
+-}
+-
+-function nextInputs(output: Output): Input[] | undefined {
+-  switch (output.kind) {
+-    case "invalid-input":
+-    case "events":
+-      return undefined;
+-    case "locations-to-start-from":
+-      return output.locations.map((location) => ({ kind: "location", location }));
+-    case "next-input-options":
+-      return output.nextInputs.map(({ input }) => input);
+-  }
++function inputRank(input: Input): number {
++  if (input.kind === "takeback") return -1;
++  if (input.kind === "location") return locationIndex(input.location);
++  return BOARD_CELLS + MODIFIER_RANK[input.modifier];
+ }
+
+ function applyInputs(
+@@ -63,26 +35,24 @@ function applyInputs(
+
+ export function deterministicLegalFallbackInputs(game: MonsGame): Input[] {
+   const simulated = game.fork();
++  const options = FOR_AUTOMOVE_START_INPUT_OPTIONS;
+   const inputs: Input[] = [];
+   const findCompletion = (): boolean => {
+     const output =
+       inputs.length === 0
+-        ? simulated.processInputWithStartOptions(
+-            inputs,
+-            true,
+-            false,
+-            FOR_AUTOMOVE_START_INPUT_OPTIONS,
+-          )
+-        : simulated.inspectInputGrammar(inputs, FOR_AUTOMOVE_START_INPUT_OPTIONS);
++        ? simulated.processInputWithStartOptions(inputs, true, false, options)
++        : simulated.inspectInputGrammar(inputs, options);
+     if (output.kind === "invalid-input") return false;
+     if (output.kind === "events") {
+       return inputs.length > 0 && applyInputs(simulated, inputs) !== undefined;
+     }
+     if (inputs.length === MAX_INPUTS_PER_MOVE) return false;
+
+-    const choices = nextInputs(output)?.sort(compareInputs);
+-    if (choices === undefined || choices.length === 0) return false;
+-    for (const choice of choices) {
++    const choices: Input[] =
++      output.kind === "locations-to-start-from"
++        ? output.locations.map((location) => ({ kind: "location", location }))
++        : output.nextInputs.map(({ input }) => input);
++    for (const choice of choices.sort((a, b) => inputRank(a) - inputRank(b))) {
+       inputs.push(choice);
+       if (findCompletion()) return true;
+       inputs.pop();
+@@ -99,10 +69,7 @@ export function suggestMove(
+   clock?: AutomoveClock,
+ ): AutomoveSuggestion {
+   const sourceFen = game.fen();
+-  const selected =
+-    clock === undefined
+-      ? selectPackedInputs(game, preference)
+-      : selectPackedInputs(game, preference, clock);
++  const selected = selectPackedInputs(game, preference, clock);
+   let inputs =
+     selected.kind === "selected"
+       ? selected.inputs
+diff --git a/src/automove/turn-search.ts b/src/automove/turn-search.ts
+index bf76ee94a5..4bc011ca97 100644
+--- a/src/automove/turn-search.ts
++++ b/src/automove/turn-search.ts
+@@ -2,29 +2,35 @@ import {
+   ACTIONS_PER_TURN,
+   MANA_MOVES_PER_TURN,
+   MONS_MOVES_PER_TURN,
++  TARGET_SCORE,
+ } from "../engine/board/config.js";
+ import { BOARD_CENTER_INDEX } from "../engine/board/geometry.js";
+ import { allocateWorkspace } from "./allocation.js";
+ import {
++  CONS_BOMB,
++  CONS_BOTH,
+   KIND_ANGEL,
+   KIND_DRAINER,
+   KIND_SPIRIT,
+   POOL_DISTANCE,
+   SUPERMANA_BASE_INDEX,
+   at,
++  cellConsumable,
+   cellCooldown,
+   cellMana,
+   chebyshev,
+   i32,
++  makeConsumableCell,
+   monId,
+   u16,
+   u8,
+ } from "./board.js";
+-import { WIN_VALUE, defensePriority } from "./evaluation.js";
++import { WIN_VALUE, defensePriority, estimatedAttackSteps } from "./evaluation.js";
+ import { generateMoves, MAX_MOVES } from "./moves.js";
+ import { MAX_NONTERMINAL_SCORE } from "./search-tuning.js";
+ import {
+   applyFastMove,
++  awakeAngelGuards,
+   FAST_MOVE_UNREPRESENTABLE,
+   FastPosition,
+   MOVE_MANA,
+@@ -32,6 +38,7 @@ import {
+   moveFrom,
+   moveTo,
+   moveType,
++  pickupDistance,
+ } from "./state.js";
+ import { scalarIndex, stateKeyHi, stateKeyLo } from "./transposition.js";
+
+@@ -48,6 +55,42 @@ function angelCentrality(position: FastPosition, color: number): number {
+   return BOARD_CENTER_INDEX - chebyshev(angel, SUPERMANA_BASE_INDEX);
+ }
+
++function resourceLead(position: FastPosition): number {
++  const { active, cells, potions, monLocations } = position;
++  let lead = 6_760 * (i32(potions, active) - i32(potions, active ^ 1));
++  for (let id = 0; id < monLocations.length; id++) {
++    if (cellConsumable(u16(cells, i32(monLocations, id))) === CONS_BOMB)
++      lead += (id & 1) === active ? 2_400 : -2_400;
++  }
++  const token = makeConsumableCell(CONS_BOTH);
++  const limit = MONS_MOVES_PER_TURN + 1;
++  for (let i = cells.indexOf(token); i >= 0; i = cells.indexOf(token, i + 1)) {
++    const own = Math.min(limit, pickupDistance(position, active, i));
++    lead += 1_300 * (Math.min(limit, pickupDistance(position, active ^ 1, i)) - own);
++  }
++  return lead;
++}
++
++const ATTACK_TARGETS = [KIND_ANGEL, KIND_SPIRIT, KIND_DRAINER];
++
++function attackSetup(position: FastPosition): number {
++  const enemy = position.active ^ 1;
++  const remaining = MONS_MOVES_PER_TURN - position.monsMoves;
++  let best = 0;
++  for (const kind of ATTACK_TARGETS) {
++    const at = i32(position.monLocations, monId(kind, enemy));
++    if (at < 0 || cellCooldown(u16(position.cells, at))) continue;
++    const guarded = awakeAngelGuards(position, enemy, at);
++    const steps = estimatedAttackSteps(position, at, enemy, guarded, true);
++    if (steps > remaining) continue;
++    let priority = 3;
++    if (kind === KIND_ANGEL) priority = angelCentrality(position, enemy);
++    if (kind === KIND_DRAINER) priority = cellMana(u16(position.cells, at)) ? 10 : 5;
++    best = Math.max(best, priority * (MONS_MOVES_PER_TURN + 1 - steps));
++  }
++  return 160 * best + (position.actionsUsed ? 0 : 2_000);
++}
++
+ function nearestManaFirst(a: number, b: number): number {
+   return u8(POOL_DISTANCE, moveFrom(a)) - u8(POOL_DISTANCE, moveFrom(b));
+ }
+@@ -168,6 +211,7 @@ export class TurnSearch {
+   readonly #seen = new Int32Array(SEEN_SIZE * 3);
+   #generation = 0;
+   #spacing = 0;
++  #valueSetup = false;
+   unsupported = false;
+
+   beginPass(): void {
+@@ -196,6 +240,10 @@ export class TurnSearch {
+     work: Work,
+   ): { move: number; score: number; depth: number } | undefined {
+     this.unsupported = false;
++    const { whiteScore, blackScore } = root;
++    this.#valueSetup =
++      whiteScore + blackScore < TARGET_SCORE - 2 ||
++      (!root.actionsUsed && Math.max(whiteScore, blackScore) < TARGET_SCORE - 1);
+     const profile = nodes < 100_000 ? FAST : nodes < 500_000 ? NORMAL : PRO;
+     const { width, plans, replyWidth, replies, followWidth } = profile;
+     this.#spacing = profile === PRO ? 52 : 160;
+@@ -286,28 +334,25 @@ export class TurnSearch {
+     defend?: "walk" | "threat",
+   ): boolean {
+     this.beginPass();
++    const walking = defend === "walk";
+     const steps = MONS_MOVES_PER_TURN - root.monsMoves;
+     const reserve = completed === this.#plans ? this.#reserve : undefined;
+     let current = this.#first;
+-    let next = this.#second;
+     current.size = 0;
+     current.add(root, 0, 0, 0, 1);
+     completed.size = 0;
+     const child = this.#child;
+     for (let ply = 1; ply <= depth && current.size; ply++) {
++      const next = current === this.#first ? this.#second : this.#first;
+       next.size = 0;
+       for (let i = 0; i < current.size; i++) {
+         const parent = at(current.lines, i);
+         const count = generateMoves(parent.position, this.#moves, this.#keys);
+-        if (defend === "walk" && ply > steps) {
++        if (walking && ply > steps)
+           this.#moves.subarray(0, count).sort(nearestManaFirst);
+-        }
+         for (let j = 0; j < count; j++) {
+           const move = i32(this.#moves, j);
+-          if (
+-            defend === "walk" &&
+-            moveType(move) !== (ply <= steps ? MOVE_MON : MOVE_MANA)
+-          )
++          if (walking && moveType(move) !== (ply <= steps ? MOVE_MON : MOVE_MANA))
+             continue;
+           if (!work.spend()) return false;
+           const first = parent.move || move;
+@@ -324,12 +369,9 @@ export class TurnSearch {
+           const scalar = scalarIndex(child);
+           const lo = stateKeyLo(child, scalar);
+           const hi = stateKeyHi(child, scalar);
+-          if (
+-            (!defend || (defend === "walk" && child.active === root.active)) &&
+-            this.repeated(lo, hi)
+-          )
+-            continue;
+-          if (defend === "walk" && child.active === root.active) {
++          const sameTurn = child.active === root.active;
++          if ((!defend || (walking && sameTurn)) && this.repeated(lo, hi)) continue;
++          if (walking && sameTurn) {
+             const priority = walkPriority(root, parent.position, move, first);
+             next.add(child, first, priority, ply, ply === 1 ? MAX_MOVES : width);
+             continue;
+@@ -337,7 +379,7 @@ export class TurnSearch {
+           if (defend === "threat") {
+             const priority = defensePriority(root, child);
+             if (priority === -Infinity) continue;
+-            if (child.active === root.active) {
++            if (sameTurn) {
+               next.add(child, first, priority, ply, width);
+               continue;
+             }
+@@ -348,13 +390,15 @@ export class TurnSearch {
+             angelCentrality(child, child.active) -
+             angelCentrality(child, child.active ^ 1);
+           const weight = 1_900 - 400 * Math.max(child.whiteScore, child.blackScore);
+-          const estimate = work.evaluate(child, lo, hi) + weight * centrality;
++          let estimate = work.evaluate(child, lo, hi) + weight * centrality;
++          if (this.#valueSetup)
++            estimate += resourceLead(child) + (sameTurn ? attackSetup(child) : 0);
+           const score = Math.max(
+             -MAX_NONTERMINAL_SCORE,
+             Math.min(MAX_NONTERMINAL_SCORE, estimate),
+           );
+           const spacing = ply > 1 && limit > 1 ? this.#spacing : 0;
+-          if (child.active === root.active) next.add(child, first, score, ply, width);
++          if (sameTurn) next.add(child, first, score, ply, width);
+           else {
+             if (ply === 1 && reserve) limit = Math.max(limit, count);
+             completed.add(child, first, -score, ply, limit, spacing, reserve);
+@@ -362,9 +406,7 @@ export class TurnSearch {
+           }
+         }
+       }
+-      const previous = current;
+       current = next;
+-      next = previous;
+     }
+     return completed.size > 0;
+   }

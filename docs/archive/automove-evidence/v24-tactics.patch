@@ -1,0 +1,434 @@
+diff --git a/src/automove/moves.ts b/src/automove/moves.ts
+index a04187666c..f05375af47 100644
+--- a/src/automove/moves.ts
++++ b/src/automove/moves.ts
+@@ -558,8 +558,11 @@ export function generateFinishes(
+   if (delivery + push + step < need) return 0;
+   const spareSteps = drainer >= 0 && steps > u8(POOL_DISTANCE, drainer);
+   const seekPickup = actions && need === 1 && !carry && target < 0 && spareSteps;
+-  const boostCarrier =
+-    actions && carry && (actions === 1 || target < 0 || carry !== active + 1);
++  const canBoost =
++    actions &&
++    carry &&
++    u8(position.squares, spirit) < SQ_MON_BASE &&
++    (actions === 1 || target < 0 || carry !== active + 1);
+   const runner = push + step >= need ? spirit : drainer;
+   const pool = target >= 0 ? u8(NEAREST_POOL, target) : -1;
+   const blocked = pool >= 0 && isEnemyAwakeMon(u16(position.cells, pool), active);
+@@ -576,12 +579,7 @@ export function generateFinishes(
+       if (type === MOVE_MON) {
+         const kind = cellMonKind(u16(position.cells, from));
+         const attacker = kind === KIND_DEMON || kind === KIND_MYSTIC;
+-        if (
+-          from === drainer &&
+-          boostCarrier &&
+-          need === 2 &&
+-          chebyshev(to, spirit) === 2
+-        )
++        if (from === drainer && canBoost && need === 2 && chebyshev(to, spirit) === 2)
+           key += 1 << 16;
+         if (blocked && attacker && chebyshev(to, pool) === 2) {
+           key = 1 << 17;
+@@ -627,7 +625,7 @@ export function generateFinishes(
+             chebyshev(dest, drainer) === 1;
+           if (
+             to === target ||
+-            (to === drainer && boostCarrier) ||
++            (to === drainer && canBoost) ||
+             dest === drainer ||
+             exchange
+           )
+diff --git a/src/automove/pool-finishes.ts b/src/automove/pool-finishes.ts
+index 38cec36cbf..701366556a 100644
+--- a/src/automove/pool-finishes.ts
++++ b/src/automove/pool-finishes.ts
+@@ -63,6 +63,7 @@ function attackSteps(
+   to: number,
+   target: number,
+   guard: number,
++  drainer: number,
+ ): number {
+   const cell = u16(position.cells, from);
+   if (cellConsumable(cell) === CONS_BOMB) return Math.max(0, chebyshev(to, target) - 3);
+@@ -80,7 +81,9 @@ function attackSteps(
+     const origin = i32(targets.list, i);
+     if (position.cells[origin] !== 0 && origin !== from) continue;
+     const between = midpoint(origin, target);
+-    if (kind === KIND_DEMON && between !== from && position.cells[between]) continue;
++    if (kind === KIND_DEMON && between !== from && position.cells[between]) {
++      if (origin !== to || between !== drainer) continue;
++    }
+     const distance = chebyshev(to, origin);
+     if (distance < best && distance < MONS_MOVES_PER_TURN)
+       best = walkDistance(position, to, origin, distance, from);
+@@ -147,18 +150,20 @@ export function generatePoolFinishes(
+   const acceptsMana = manaMoveAllowed(position, pool);
+   const action = canUseAction(position);
+   const bombThenPush = occupied && action;
++  const readyPushes = spiritActions(position, active, spirit);
+   const pushes =
+-    spiritActions(position, active, spirit, Number(potion >= 0)) ||
++    (potion < 0 ? readyPushes : spiritActions(position, active, spirit, 1)) ||
+     Number(action && cellConsumable(u16(cells, spirit)) === CONS_BOMB);
+   const maxTrip = steps + 2 * pushes;
+   const cell = u16(cells, drainer);
+   const held = cellMana(cell);
+-  const twoPointRelay = !held && need === 2 && pushes > 1;
++  const twoPointRelay = need === 2 && pushes > 1 && (!held || held === active + 1);
+   const canStep = canMoveManaForCounts(position.firstTurn, position.manaMoves);
+   const stepAfterSwap = canStep && held === active + 1;
+   const canDrop = stepAfterSwap && need > 1;
+   const poolSteps = drainer < 0 ? Infinity : chebyshev(drainer, pool);
+   const swapToScore = stepAfterSwap && poolSteps <= 2 && occupied && acceptsMana;
++  const doubleSwap = !occupied && poolSteps === 1 && steps >= 4 && need > 2;
+   const canExchange = canDrop && poolSteps === 1 && pushes;
+   const canReturn = held && !canDrop && poolSteps + 2 <= steps;
+   const ready = drainer >= 0 && (held !== 0 || cellCooldown(cell) === 0);
+@@ -192,11 +197,12 @@ export function generatePoolFinishes(
+     let walk = ready ? chebyshev(index, drainer) : Infinity;
+     if (!loose) {
+       // A Spirit exchange or attack can leave the carried mana on the pickup square.
+-      const release =
+-        mana !== MANA_SUPER &&
+-        (!own || distance > pushes) &&
+-        walk + distance <= steps &&
+-        action;
++      const preferPush =
++        distance <= pushes && (own || pushSteps(spirit, index, pool, 0) <= steps);
++      const guarded =
++        routePoints >= need && awakeAngelGuards(position, active ^ 1, index);
++      const canReach = action && mana !== MANA_SUPER && walk + distance <= steps;
++      const release = canReach && !preferPush && !guarded;
+       const assist = need === 1 && potion >= 0 && distance === 2;
+       if (release || (own && (distance === 1 || assist))) carrier = index;
+       if (!release) walk = Infinity;
+@@ -285,10 +291,11 @@ export function generatePoolFinishes(
+     routePoints = 1;
+   }
+   const deliveryWins = route === pool && routePoints === need;
+-  const canClear = deliveryWins && tripCost < steps;
++  const canClear =
++    (deliveryWins || (drainer === pool && routePoints === need)) && tripCost < steps;
+   let target = held && deliveryWins ? -1 : carrier;
+   if (!open && occupied) target = pool;
+-  if (target < 0 && canClear) target = routeBlocker(position, drainer, pool);
++  if (target < 0 && canClear) target = routeBlocker(position, drainer, route);
+   const stepReady = open && pushPoints === 1 && pushDistance === 1;
+   if (need > 1 && route < 0 && stepReady && carrier !== pushTarget)
+     return generateFinishes(position, moves, keys);
+@@ -298,10 +305,8 @@ export function generatePoolFinishes(
+   const allyInPool =
+     cellOccupancy(poolCell) === OCC_MON && cellMonColor(poolCell) === active;
+   const clearPoolExit = pushes > 0 && pushDistance === 1 && allyInPool;
+-  const guard =
+-    needsAttack && awakeAngelGuards(position, active ^ 1, target)
+-      ? i32(monLocations, monId(KIND_ANGEL, active ^ 1))
+-      : -1;
++  const shielded = needsAttack && awakeAngelGuards(position, active ^ 1, target);
++  const guard = shielded ? i32(monLocations, monId(KIND_ANGEL, active ^ 1)) : -1;
+   const needsDelivery = route >= 0 && pushPoints < need;
+   const attackLimit = needsDelivery ? steps - tripCost : steps;
+   const mystic = i32(monLocations, monId(KIND_MYSTIC, active));
+@@ -334,15 +339,17 @@ export function generatePoolFinishes(
+   const canHelpPickup = !held && pushTarget < 0 && approach + tripCost <= maxTrip;
+   const canBoost = tripCost === steps + 1 || (!held && chebyshev(spirit, route) <= 3);
+   const secondPoint = canDrop && need === 2 && pushPoints === 1;
+-  const separatePickup =
+-    !held && multiPush && route !== pushTarget && extraDistance > 0;
++  const fits = tripCost + approach <= steps;
++  const splitPickup =
++    route === pushTarget ? pushPoints === 1 && fits : extraDistance > 0 && !fits;
+   const assistNow =
+     tripCost > steps
+       ? canHelpPickup ||
+         (multiPush && stepReady && canBoost) ||
+         (secondPoint && approach + poolSteps <= steps + pushes)
+-      : separatePickup && tripCost + approach > steps;
++      : !held && multiPush && splitPickup;
+   const urgent =
++    (multiPush && deliveryWins && tripCost === steps) ||
+     (multiPush && held && need >= 4) ||
+     exchange >= 0 ||
+     pushPoints >= need ||
+@@ -362,11 +369,9 @@ export function generatePoolFinishes(
+   const fullReach = route < 0 && pushes >= 3 && pushDistance === pushes + manaStep;
+   const relayCarrier =
+     held && need === 2 && steps <= tripCost && pushes && (canDrop || stepSources > 0);
+-  const collect =
+-    potion >= 0 &&
+-    pushes &&
+-    pushTarget >= 0 &&
+-    (pushDistance >= pushes + manaStep || (bombThenPush && pushPoints >= need));
++  const needsPotion =
++    pushDistance >= pushes + manaStep || (bombThenPush && pushPoints >= need);
++  const collect = potion >= 0 && pushes && pushTarget >= 0 && needsPotion;
+   if (clearShot && ready && cellOccupancy(u16(cells, firingSquare)) === OCC_MANA) {
+     const entrance = midpoint(firingSquare, pool);
+     // A swap on the diagonal leaves mana in the only two-step delivery lane.
+@@ -377,6 +382,19 @@ export function generatePoolFinishes(
+     if (mysticSteps + Math.min(delivery, drop) <= steps) route = firingSquare;
+   }
+   const routeDistance = route < 0 ? Infinity : chebyshev(drainer, route);
++  const inRange = pushes && chebyshev(spirit, pool) <= attackLimit + 2;
++  const clearLane =
++    clearShot || (target === pool && drainer === firingSquare && inRange);
++  const split =
++    needsBoth && target === carrier && pushTarget >= 0 && pushTarget !== carrier;
++  const helpFirst = needsAttack && split && pushApproach(spirit, target) > attackLimit;
++  const canShift = deliveryWins && tripCost < steps + readyPushes;
++  const advance = prioritizePickup || (deliveryWins && clearLane);
++  const takeFirst = target === pool && routePoints === need;
++  const sharePool = held && needsBoth && pushDistance === 1 && readyPushes;
++  const deliverFirst =
++    sharePool && (pushTarget === enemy || allyInPool) && poolSteps + approach <= steps;
++  const freeExit = clearPoolExit && need === 1 && manaStep;
+   let openRoute: boolean | undefined;
+   const count = generateMoves(position, moves, keys);
+   let write = 0;
+@@ -392,12 +410,13 @@ export function generatePoolFinishes(
+     } else if (key < SCORE_KEY) {
+       const targetCell = u16(cells, to);
+       const mana = cellMana(targetCell);
++      const opponent = isEnemyAwakeMon(targetCell, active);
+       const onRoute = route >= 0 && via(drainer, from, route) === routeDistance;
+-      const inWay = deliveryWins && tripCost <= steps && mana && mana !== held;
++      const inWay = canShift && mana && mana !== held;
+       const blocker =
+         !needsAttack &&
+         route >= 0 &&
+-        (isEnemyAwakeMon(targetCell, active) || (type === MOVE_SPIRIT && inWay)) &&
++        (opponent || (type === MOVE_SPIRIT && inWay)) &&
+         via(drainer, to, route) === routeDistance;
+       if (
+         openRoute === undefined &&
+@@ -434,8 +453,9 @@ export function generatePoolFinishes(
+           const remaining = chebyshev(to, route);
+           key = 60_000 - remaining * 128 - distance * 16;
+           if (pushes && chebyshev(spirit, to) === 2) key += boostPickup ? 20_000 : 10;
+-          if (remaining >= routeDistance) key -= 20_000;
+-          else if (prioritizePickup || (deliveryWins && clearShot)) key += 70_000;
++          if (deliverFirst && distance < poolSteps) key += 100_000;
++          else if (remaining >= routeDistance) key -= 20_000;
++          else if (advance || (takeFirst && to === route)) key += 70_000;
+           else if (
+             held &&
+             remaining <= MONS_MOVES_PER_TURN &&
+@@ -450,8 +470,7 @@ export function generatePoolFinishes(
+           else if (held && mana) {
+             const swap = !canDrop && mana === active + 1;
+             if (swapToScore) key += 95_000;
+-            if (swap && poolSteps === 1 && steps >= 4 && need > 2 && distance === 2)
+-              key = SCORE_KEY + (1 << 20);
++            if (swap && doubleSwap && distance === 2) key = SCORE_KEY + (1 << 20);
+             else if (swap && relayCarrier && (stepSources > 1 || to !== stepFrom))
+               key += 80_000;
+             else if (canDrop && mana !== held) key += 10_000;
+@@ -472,10 +491,10 @@ export function generatePoolFinishes(
+           key = 90_000;
+         } else if (clearShot && from === firingSquare && from !== mystic) {
+           key = 85_000;
+-        } else if (canClear && onRoute && via(drainer, to, pool) > tripCost) {
++        } else if (canClear && onRoute && via(drainer, to, route) > routeDistance) {
+           key = 100_000;
+-        } else if (needsAttack) {
+-          const walk = attackSteps(position, from, to, target, guard);
++        } else if (needsAttack && !(from === spirit && helpFirst)) {
++          const walk = attackSteps(position, from, to, target, guard, drainer);
+           if (walk >= attackLimit) continue;
+           const kind = cellMonKind(u16(cells, from));
+           key = 70_000 - walk * 128;
+@@ -531,16 +550,10 @@ export function generatePoolFinishes(
+         const walk = ready && mana ? chebyshev(dest, drainer) : Infinity;
+         const trip = walk + distance;
+         const detour = to === route && trip === tripCost && !openRoute;
++        const advances = progress > 0 || walk < chebyshev(to, drainer) || detour;
+         const gain =
+           to === drainer && route >= 0 ? routeDistance - chebyshev(dest, route) : -1;
+-        if (
+-          clearPoolExit &&
+-          need === 1 &&
+-          manaStep &&
+-          distance > 1 &&
+-          chebyshev(to, pool) === 1 &&
+-          isEnemyAwakeMon(targetCell, active)
+-        ) {
++        if (freeExit && distance > 1 && chebyshev(to, pool) === 1 && opponent) {
+           key = 90_000;
+         } else if (reservePushes && mana === active + 1) {
+           key = 100;
+@@ -553,23 +566,13 @@ export function generatePoolFinishes(
+           u8(POOL_DISTANCE, dest) === 1
+         ) {
+           key = needsAttack ? 210_000 : 115_000;
+-          if (
+-            route >= 0 &&
+-            held &&
+-            need > 2 &&
+-            chebyshev(route, dest) + distance === chebyshev(route, pool)
+-          )
++          const canSwap = held && need > 2 && route >= 0;
++          if (canSwap && via(route, dest, pool) === chebyshev(route, pool))
+             key -= 1_000;
+         } else if (to === pushTarget && progress >= (sparePush ? 0 : 1)) {
+-          key =
+-            (needsAttack ? 9_000 : 120_000) -
+-            next -
+-            (ready && need > pushPoints ? walk * 32 : 0);
+-        } else if (
+-          ready &&
+-          mana &&
+-          (progress > 0 || walk < chebyshev(to, drainer) || detour)
+-        ) {
++          key = (needsAttack ? 9_000 : 120_000) - next;
++          if (ready && need > pushPoints) key -= walk * 32;
++        } else if (ready && mana && advances) {
+           const relay =
+             (to === route || to === exchange) && next === 0 && trip + 2 <= maxTrip;
+           const saveForTarget =
+@@ -583,10 +586,7 @@ export function generatePoolFinishes(
+           chebyshev(pushTarget, dest) >= chebyshev(pushTarget, to)
+         ) {
+           const clears =
+-            route < 0 &&
+-            !cells[pool] &&
+-            pushDistance < pushes &&
+-            isEnemyAwakeMon(targetCell, active);
++            route < 0 && !cells[pool] && pushDistance < readyPushes && opponent;
+           key = (clears ? 85_000 : 15_000) + distance;
+         } else continue;
+       } else continue;
+diff --git a/src/automove/search.ts b/src/automove/search.ts
+index 1b44d50a07..3368d5655b 100644
+--- a/src/automove/search.ts
++++ b/src/automove/search.ts
+@@ -1,6 +1,6 @@
+-import { MONS_MOVES_PER_TURN } from "../engine/board/config.js";
++import { MONS_MOVES_PER_TURN, TARGET_SCORE } from "../engine/board/config.js";
+ import { BOARD_CELLS } from "../engine/board/geometry.js";
+-import { COLOR_COUNT, POOL_INDICES, at, i32 } from "./board.js";
++import { COLOR_COUNT, KIND_SPIRIT, POOL_INDICES, at, i32, monId } from "./board.js";
+ import { WIN_VALUE, evaluateWithTables } from "./evaluation.js";
+ import {
+   DEFAULT_EVAL_TABLES,
+@@ -18,6 +18,7 @@ import {
+   FastPosition,
+   FAST_MOVE_UNREPRESENTABLE,
+   MOVE_MON,
++  moveFrom,
+   applyFastMove,
+   moveType,
+   positionWinner,
+@@ -46,8 +47,7 @@ import {
+   transpositionBound,
+ } from "./transposition.js";
+
+-const EVAL_CACHE_BITS = 16;
+-const EVAL_CACHE_ENTRIES = 1 << EVAL_CACHE_BITS;
++const EVAL_CACHE_ENTRIES = 1 << 16;
+ const EVAL_CACHE_MASK = EVAL_CACHE_ENTRIES - 1;
+ const EVAL_CACHE_EPOCH_LIMIT = 1 << 30;
+ const TIMEOUT_CHECK_MASK = 2_047;
+@@ -174,28 +174,15 @@ export class FastSearcher {
+             this.#nodeLimit = Math.trunc(maxNodes / 8);
+           }
+         }
+-        let alphaStart = -INFINITY_SCORE;
+-        let betaStart = INFINITY_SCORE;
+-        if (tuning.aspirationDelta > 0 && completedDepth > 0 && depth >= tuning.aspirationMinDepth) {
+-          alphaStart = bestScore - tuning.aspirationDelta;
+-          betaStart = bestScore + tuning.aspirationDelta;
+-        }
++        const delta = completedDepth && depth >= tuning.aspirationMinDepth ? tuning.aspirationDelta : 0;
++        let alphaStart = delta ? bestScore - delta : -INFINITY_SCORE;
++        let betaStart = delta ? bestScore + delta : INFINITY_SCORE;
+         let outcome = this.#searchRoot(depth, bestMove, alphaStart, betaStart, bestMove);
+-        let widenings = 0;
+-        while (
+-          !this.#isStopped() &&
+-          outcome.move !== 0 &&
+-          (outcome.score <= alphaStart || outcome.score >= betaStart) &&
+-          (alphaStart > -INFINITY_SCORE || betaStart < INFINITY_SCORE)
+-        ) {
+-          widenings += 1;
+-          const widened = tuning.aspirationDelta * (1 << widenings);
+-          if (outcome.score <= alphaStart) {
+-            alphaStart = widenings >= 2 ? -INFINITY_SCORE : outcome.score - widened;
+-          }
+-          if (outcome.score >= betaStart) {
+-            betaStart = widenings >= 2 ? INFINITY_SCORE : outcome.score + widened;
+-          }
++        for (let attempt = 0; delta && outcome.move && !this.#isStopped(); attempt++) {
++          const { score } = outcome;
++          if (score <= alphaStart) alphaStart = attempt ? -INFINITY_SCORE : score - 2 * delta;
++          else if (score >= betaStart) betaStart = attempt ? INFINITY_SCORE : score + 2 * delta;
++          else break;
+           outcome = this.#searchRoot(depth, outcome.move, alphaStart, betaStart, bestMove);
+         }
+         if (this.#isStopped("win")) return this.#win(this.#winLength);
+@@ -480,7 +467,7 @@ export class FastSearcher {
+     const limit = this.#nodes + POOL_INDICES.length * budget;
+     const start = reply ? this.#replyPool : 0;
+     let retry = -1;
+-    let leastWork = reply ? budget : Infinity;
++    let leastWork = Infinity;
+     for (let i = 0; i < POOL_INDICES.length; i++) {
+       const index = (start + i) % POOL_INDICES.length;
+       const pool = i32(POOL_INDICES, index);
+@@ -498,10 +485,14 @@ export class FastSearcher {
+         retry = index;
+       }
+     }
+-    if (retry < 0 || this.#nodes >= limit) return 0;
++    if (retry < 0) return 0;
++    const { active, whiteScore, blackScore } = at(this.#positions, ply);
++    const canBorrow = (active ? blackScore : whiteScore) + 3 >= TARGET_SCORE;
++    const extra = canBorrow ? budget : budget - leastWork;
++    const end = reply ? Math.min(limit, this.#nodes + extra) : limit;
++    if (this.#nodes >= end) return 0;
+     // The first pass marked partially explored positions as seen.
+     this.#turns.beginPass();
+-    const end = reply ? this.#nodes + (budget - leastWork) : limit;
+     const length = this.#findFinish(ply, depth, end, undefined, i32(POOL_INDICES, retry), ply + 1);
+     if (length && reply) this.#replyPool = retry;
+     return length;
+@@ -527,7 +518,8 @@ export class FastSearcher {
+     for (let i = 0; i < count; i += 1) {
+       if (this.#nodes >= limit || !this.#beginWorkUnit()) break;
+       selectBest(moves, keys, i, count);
+-      const winner = this.#prepareChild(position, i32(moves, i), ply);
++      const move = i32(moves, i);
++      const winner = this.#prepareChild(position, move, ply);
+       if (winner === position.active) return ply + 1;
+       if (this.#isStopped()) return 0;
+       const child = at(this.#positions, ply + 1);
+@@ -540,9 +532,13 @@ export class FastSearcher {
+       const nextPool = scored && pool !== undefined && !shouldKeepPool(child, pool) ? undefined : pool;
+       let end = limit;
+       if (ply === splitAt && i + 1 < count) {
+-        const divisor = i === 0 && i32(position.potions, position.active) >= 2 ? 2 : 4;
+-        const portion = Math.max(16, Math.trunc((limit - this.#nodes) / divisor));
+-        end = Math.min(limit, this.#nodes + portion);
++        const spirit = i32(position.monLocations, monId(KIND_SPIRIT, position.active));
++        const tiedApproach =
++          i > 0 && keys[i] === keys[0] && moveType(move) === MOVE_MON && moveFrom(move) === spirit;
++        const extraPotions = i === 0 && i32(position.potions, position.active) >= 2;
++        const divisor = extraPotions ? 2 : tiedApproach ? 3 : 4;
++        const share = Math.trunc((limit - this.#nodes) / divisor);
++        end = Math.min(limit, this.#nodes + Math.max(16, share));
+       }
+       const finish = this.#findFinish(ply + 1, maxDepth, end, monLimit, nextPool, splitAt);
+       if (finish > 0) return finish;
+diff --git a/src/automove/turn-search.ts b/src/automove/turn-search.ts
+index c744434fe4..c2d0a9b75a 100644
+--- a/src/automove/turn-search.ts
++++ b/src/automove/turn-search.ts
+@@ -256,7 +256,7 @@ function movementWidth(root: FastPosition, mode: keyof typeof STANDARD, width: n
+     const drainer = i32(root.monLocations, monId(KIND_DRAINER, root.active));
+     if (!root.monsMoves || !u8(POOL_DISTANCE, drainer)) return 0;
+   }
+-  return steps > 2 ? 144 : 256;
++  return steps > 2 ? 96 : 256;
+ }
+
+ export function canPlanTurns(depth: number, nodes: number): boolean {

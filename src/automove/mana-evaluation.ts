@@ -9,7 +9,10 @@ import {
   cellMana,
   cellOccupancy,
   chebyshev,
+  i32,
   manaScoreValue,
+  u8,
+  u16,
 } from "./board.js";
 import {
   DISTANCE_TABLE_SIZE,
@@ -21,21 +24,38 @@ import type { FastPosition } from "./state.js";
 
 const CACHE_SIZE = 256;
 
+class ManaRoutes {
+  nearest = UNREACHABLE_DISTANCE;
+  onePointTrip = UNREACHABLE_DISTANCE;
+  twoPointTrip = UNREACHABLE_DISTANCE;
+  stepTurns = RACE_MAX_TURNS;
+  adjacent = 0;
+  assists = 0;
+
+  reset(): void {
+    this.nearest = this.onePointTrip = this.twoPointTrip = UNREACHABLE_DISTANCE;
+    this.stepTurns = RACE_MAX_TURNS;
+    this.adjacent = this.assists = 0;
+  }
+
+  include(own: boolean, walk: number, delivery: number, slot: number): void {
+    this.nearest = Math.min(this.nearest, walk);
+    if (own) {
+      this.onePointTrip = Math.min(this.onePointTrip, walk + delivery);
+      this.stepTurns = Math.min(this.stepTurns, delivery);
+      if (delivery === 1) this.adjacent |= 1 << slot;
+      if (delivery === 2) this.assists |= 1 << slot;
+    } else {
+      this.twoPointTrip = Math.min(this.twoPointTrip, walk + delivery);
+    }
+  }
+}
+
 class ManaSummary {
   revision = 0;
   drainers = 0;
-  nearestManaWhite = 0;
-  nearestManaBlack = 0;
-  onePointPickupWhite = 0;
-  onePointPickupBlack = 0;
-  twoPointPickupWhite = 0;
-  twoPointPickupBlack = 0;
-  manaStepTurnsWhite = 0;
-  manaStepTurnsBlack = 0;
-  adjacentWhite = 0;
-  adjacentBlack = 0;
-  assistsWhite = 0;
-  assistsBlack = 0;
+  readonly white = new ManaRoutes();
+  readonly black = new ManaRoutes();
   value = 0;
 }
 
@@ -78,108 +98,46 @@ export function summarizeMana(
   summary = new ManaSummary(),
 ): ManaSummary {
   const { cells, manaIndices } = position;
-  const weights = tables.weights;
-  const drainerReadyWhite = drainerWhite >= 0;
-  const drainerReadyBlack = drainerBlack >= 0;
-  let nearestManaWhite = UNREACHABLE_DISTANCE;
-  let nearestManaBlack = UNREACHABLE_DISTANCE;
-  let onePointPickupWhite = UNREACHABLE_DISTANCE;
-  let onePointPickupBlack = UNREACHABLE_DISTANCE;
-  let twoPointPickupWhite = UNREACHABLE_DISTANCE;
-  let twoPointPickupBlack = UNREACHABLE_DISTANCE;
-  let manaStepTurnsWhite = RACE_MAX_TURNS;
-  let manaStepTurnsBlack = RACE_MAX_TURNS;
-  let adjacentWhite = 0;
-  let adjacentBlack = 0;
-  let assistsWhite = 0;
-  let assistsBlack = 0;
+  const { weights, manaPointsAttraction } = tables;
+  const { white, black } = summary;
+  white.reset();
+  black.reset();
   let value = 0;
-  for (let slot = 0; slot < position.manaCount; slot += 1) {
-    const index = manaIndices[slot] ?? 0;
-    const cell = cells[index] ?? 0;
+  for (let slot = 0; slot < position.manaCount; slot++) {
+    const index = i32(manaIndices, slot);
+    const cell = u16(cells, index);
     if (cellOccupancy(cell) !== OCC_MANA) continue;
     const mana = cellMana(cell);
-    const distanceWhite = drainerReadyWhite
-      ? chebyshev(drainerWhite, index)
-      : UNREACHABLE_DISTANCE;
-    const distanceBlack = drainerReadyBlack
-      ? chebyshev(drainerBlack, index)
-      : UNREACHABLE_DISTANCE;
-    if (distanceWhite < nearestManaWhite) nearestManaWhite = distanceWhite;
-    if (distanceBlack < nearestManaBlack) nearestManaBlack = distanceBlack;
-    const scoreDistance = POOL_DISTANCE[index] ?? 0;
-    if (drainerReadyWhite) {
-      const pickupScoreDistance = distanceWhite + scoreDistance;
-      if (mana === MANA_WHITE && pickupScoreDistance < onePointPickupWhite) {
-        onePointPickupWhite = pickupScoreDistance;
-      } else if (mana !== MANA_WHITE && pickupScoreDistance < twoPointPickupWhite) {
-        twoPointPickupWhite = pickupScoreDistance;
-      }
-    }
-    if (drainerReadyBlack) {
-      const pickupScoreDistance = distanceBlack + scoreDistance;
-      if (mana === MANA_BLACK && pickupScoreDistance < onePointPickupBlack) {
-        onePointPickupBlack = pickupScoreDistance;
-      } else if (mana !== MANA_BLACK && pickupScoreDistance < twoPointPickupBlack) {
-        twoPointPickupBlack = pickupScoreDistance;
-      }
-    }
-    let control = distanceBlack - distanceWhite;
-    if (control > 4) control = 4;
-    if (control < -4) control = -4;
+    const delivery = u8(POOL_DISTANCE, index);
+    const dw =
+      drainerWhite >= 0 ? chebyshev(drainerWhite, index) : UNREACHABLE_DISTANCE;
+    const db =
+      drainerBlack >= 0 ? chebyshev(drainerBlack, index) : UNREACHABLE_DISTANCE;
+    white.include(mana === MANA_WHITE, dw, delivery, slot);
+    black.include(mana === MANA_BLACK, db, delivery, slot);
     if (weights.manaPointsAttraction !== 0) {
-      const attraction = tables.manaPointsAttraction;
-      if (drainerReadyWhite) {
-        value +=
-          attraction[manaScoreValue(mana, 0) * DISTANCE_TABLE_SIZE + distanceWhite] ??
-          0;
-      }
-      if (drainerReadyBlack) {
-        value -=
-          attraction[manaScoreValue(mana, 1) * DISTANCE_TABLE_SIZE + distanceBlack] ??
-          0;
-      }
+      if (drainerWhite >= 0)
+        value += i32(
+          manaPointsAttraction,
+          manaScoreValue(mana, 0) * DISTANCE_TABLE_SIZE + dw,
+        );
+      if (drainerBlack >= 0)
+        value -= i32(
+          manaPointsAttraction,
+          manaScoreValue(mana, 1) * DISTANCE_TABLE_SIZE + db,
+        );
     }
+    const control = Math.min(4, Math.max(-4, db - dw));
     if (mana === MANA_SUPER) {
       value += weights.supermanaDrainerControl * control;
     } else {
-      const ownerColor = mana - 1;
-      const ownerSign = ownerColor === 0 ? 1 : -1;
-      if (scoreDistance === 1) {
-        if (ownerColor === 0) adjacentWhite |= 1 << slot;
-        else adjacentBlack |= 1 << slot;
-      }
-      if (scoreDistance === 2) {
-        if (ownerColor === 0) assistsWhite |= 1 << slot;
-        else assistsBlack |= 1 << slot;
-      }
+      const distance = u8(OWN_POOL_DISTANCE, (mana - 1) * BOARD_CELLS + index);
+      const owner =
+        i32(tables.manaToOwnerPool, distance) + i32(tables.manaToNearestPool, delivery);
       value +=
-        ownerSign *
-        (tables.manaToOwnerPool[
-          OWN_POOL_DISTANCE[ownerColor * BOARD_CELLS + index] ?? 0
-        ] ?? 0);
-      value += ownerSign * (tables.manaToNearestPool[scoreDistance] ?? 0);
-      value += weights.manaDrainerControl * control;
-      if (ownerColor === 0) {
-        if (scoreDistance < manaStepTurnsWhite) manaStepTurnsWhite = scoreDistance;
-      } else if (scoreDistance < manaStepTurnsBlack) {
-        manaStepTurnsBlack = scoreDistance;
-      }
+        (mana === MANA_WHITE ? owner : -owner) + weights.manaDrainerControl * control;
     }
   }
-
-  summary.nearestManaWhite = nearestManaWhite;
-  summary.nearestManaBlack = nearestManaBlack;
-  summary.onePointPickupWhite = onePointPickupWhite;
-  summary.onePointPickupBlack = onePointPickupBlack;
-  summary.twoPointPickupWhite = twoPointPickupWhite;
-  summary.twoPointPickupBlack = twoPointPickupBlack;
-  summary.manaStepTurnsWhite = manaStepTurnsWhite;
-  summary.manaStepTurnsBlack = manaStepTurnsBlack;
-  summary.adjacentWhite = adjacentWhite;
-  summary.adjacentBlack = adjacentBlack;
-  summary.assistsWhite = assistsWhite;
-  summary.assistsBlack = assistsBlack;
   summary.value = value;
   return summary;
 }

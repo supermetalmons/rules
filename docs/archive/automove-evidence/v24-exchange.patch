@@ -1,0 +1,27 @@
+diff --git a/src/automove/pool-finishes.ts b/src/automove/pool-finishes.ts
+index e5e2d66b26..16bddde387 100644
+--- a/src/automove/pool-finishes.ts
++++ b/src/automove/pool-finishes.ts
+@@ -398,9 +398,10 @@ export function generatePoolFinishes(
+   const moveAside = clearPoolExit && needsAttack && carrier === pushTarget;
+   const thirdPoint = need === 3 && !held && extraDistance === 0;
+   const doublePass = thirdPoint && pushes === 2 && routePoints === 2;
+-  const dislodge = pushes > 1 && (need === 2 || thirdPoint);
+-  const canReceive = ready && !held && !cellConsumable(cell) && poolSteps <= steps;
+-  const receiveDrop = canReceive && enemy >= 0 && chebyshev(drainer, enemy) === 1;
++  const upgrade = canDrop && need === 3 && poolSteps < steps;
++  const dislodge = pushes > 1 && (need === 2 || thirdPoint || upgrade);
++  const waiting = ready && !held && !cellConsumable(cell) && poolSteps <= steps;
++  const canTake = upgrade || (waiting && enemy >= 0 && chebyshev(drainer, enemy) === 1);
+   const tightWalk = pushes && lastStep && route === pool;
+   let openRoute: boolean | undefined;
+   const canDetour = needsAttack && held && !poolCell && poolSteps + 1 < steps;
+@@ -556,7 +557,7 @@ export function generatePoolFinishes(
+           to === drainer && route >= 0 ? routeDistance - chebyshev(dest, route) : -1;
+         const swap = cellMana(u16(cells, dest));
+         const drop =
+-          mana === active + 1 ? need === 2 && swap === mana : swap && receiveDrop;
++          mana === active + 1 ? need === 2 && swap === mana : swap && canTake;
+         const help = assist && mana === active + 1 && u8(POOL_DISTANCE, to) === 2;
+         if (freeExit && distance > 1 && chebyshev(to, pool) === 1 && opponent) {
+           key = 90_000;
