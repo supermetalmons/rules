@@ -63,6 +63,18 @@ export function assertPackageContract(packageRoot) {
     `dist contains an unexpected file: ${JSON.stringify(distFiles)}`,
   );
 
+  const sharedBytes = fs.statSync(path.join(distRoot, "rules-core.js")).size;
+  for (const [entry, budget] of [
+    [rulesEntry, 64 * 1024],
+    [packageEntry, 144 * 1024],
+  ]) {
+    const bytes = sharedBytes + fs.statSync(path.join(packageRoot, entry)).size;
+    assert(
+      bytes <= budget,
+      `${entry} with rules-core.js is ${bytes} bytes (limit ${budget})`,
+    );
+  }
+
   const declarationText = publishedDistFiles
     .filter((filePath) => filePath.endsWith(".d.ts"))
     .map((filePath) => fs.readFileSync(path.join(distRoot, filePath), "utf8"))

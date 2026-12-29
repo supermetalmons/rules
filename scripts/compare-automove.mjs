@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
+
+import { snapshot, starts } from "./automove-comparison.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -30,41 +29,6 @@ const workers = Number(values.workers);
 assert(Number.isSafeInteger(offset) && offset >= 0);
 assert(Number.isSafeInteger(pairs) && pairs > 0);
 assert(Number.isSafeInteger(workers) && workers > 0 && workers <= pairs);
-
-const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const dataUrl = (bytes) => `data:text/javascript;base64,${bytes.toString("base64")}`;
-
-function snapshot(file) {
-  let bytes = readFileSync(file);
-  const source = bytes.toString("utf8");
-  if (/^\s*import\s*\{[^}]*\}\s*from\s*["']\.\/rules-core\.js["']/u.test(source)) {
-    const core = readFileSync(join(dirname(file), "rules-core.js"));
-    bytes = Buffer.from(source.replace("./rules-core.js", dataUrl(core)));
-  }
-  return { hash: sha256(bytes), url: dataUrl(bytes) };
-}
-
-function starts(Game) {
-  const source = new URL(
-    "../test-data/complete-games/v1/complete-games.jsonl",
-    import.meta.url,
-  );
-  const positions = new Map();
-  for (const line of readFileSync(source, "utf8").trimEnd().split("\n")) {
-    const { gameVariant, turns } = JSON.parse(line);
-    const last = Math.min(turns.length - 2, 8, Math.ceil(turns.length * 0.52));
-    if (last < 2) continue;
-    const hash = sha256("december-strength-v1/" + line);
-    const count = 2 + (Number.parseInt(hash.slice(-8), 16) % (last - 1));
-    const game = new Game({ variant: gameVariant });
-    for (const turn of turns.slice(0, count)) {
-      for (const input of turn) assert.equal(game.playFen(input).kind, "complete");
-    }
-    const fen = game.toFen();
-    if (!game.winner && !positions.has(fen)) positions.set(fen, hash);
-  }
-  return [...positions].sort((a, b) => a[1].localeCompare(b[1])).map(([fen]) => fen);
-}
 
 function openings({ Game, GameVariant }) {
   const positions = new Set();

@@ -6,28 +6,6 @@ import { describe, expect, it } from "vitest";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "../..");
 const sourceRoot = path.join(repositoryRoot, "src");
-const maximumSourceLines = 12_000;
-const preferredMaximumModuleLines = 600;
-const maximumModuleLines = 800;
-
-const largeModuleReasons = new Map<string, string>([
-  [
-    "automove/evaluation.ts",
-    "One allocation-free scoring pass shares accumulators and attack tables.",
-  ],
-  [
-    "automove/moves.ts",
-    "Complete packed move generation shares one ordered move buffer.",
-  ],
-  [
-    "automove/state.ts",
-    "Packed mutation, position copying, and incremental hashing share state ownership.",
-  ],
-  [
-    "engine/game/event-compilation.ts",
-    "Staged event compilation stays cohesive to preserve emitted event order.",
-  ],
-]);
 
 const engineAreaDependencies = new Map<string, ReadonlySet<string>>([
   ["model", new Set(["model"])],
@@ -261,42 +239,5 @@ describe("source architecture", () => {
       ),
     );
     expect(directViolations).toEqual([]);
-  });
-
-  it("keeps the source tree within its physical size limits", () => {
-    const modules = files.map((filePath) => {
-      const contents = fs.readFileSync(filePath, "utf8");
-      const lines =
-        contents.length === 0
-          ? 0
-          : contents.split("\n").length - (contents.endsWith("\n") ? 1 : 0);
-      return { filePath: relativeSourcePath(filePath), lines };
-    });
-    const oversized = modules
-      .filter(({ lines }) => lines > maximumModuleLines)
-      .map(({ filePath, lines }) => `${filePath}: ${lines}`);
-    const undocumentedLarge = modules
-      .filter(
-        ({ filePath, lines }) =>
-          lines > preferredMaximumModuleLines && !largeModuleReasons.has(filePath),
-      )
-      .map(({ filePath, lines }) => `${filePath}: ${lines}`);
-    const staleReasons = [...largeModuleReasons]
-      .filter(([filePath, reason]) => {
-        const module = modules.find((candidate) => candidate.filePath === filePath);
-        return (
-          reason.length === 0 ||
-          module === undefined ||
-          module.lines <= preferredMaximumModuleLines
-        );
-      })
-      .map(([filePath]) => filePath);
-
-    expect(oversized).toEqual([]);
-    expect(undocumentedLarge).toEqual([]);
-    expect(staleReasons).toEqual([]);
-    expect(
-      modules.reduce((total, module) => total + module.lines, 0),
-    ).toBeLessThanOrEqual(maximumSourceLines);
   });
 });

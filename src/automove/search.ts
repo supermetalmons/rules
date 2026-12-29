@@ -1,6 +1,15 @@
 import { MONS_MOVES_PER_TURN, TARGET_SCORE } from "../engine/board/config.js";
 import { BOARD_CELLS } from "../engine/board/geometry.js";
-import { COLOR_COUNT, KIND_DRAINER, KIND_SPIRIT, POOL_INDICES, at, cellMana, i32, monId } from "./board.js";
+import {
+  COLOR_COUNT,
+  KIND_DRAINER,
+  KIND_SPIRIT,
+  POOL_INDICES,
+  at,
+  cellMana,
+  i32,
+  monId,
+} from "./board.js";
 import { WIN_VALUE, evaluateWithTables } from "./evaluation.js";
 import {
   DEFAULT_EVAL_TABLES,
@@ -11,7 +20,12 @@ import {
   type EvalTables,
   type EvalWeights,
 } from "./evaluation-weights.js";
-import { MAX_MOVES, TACTICAL_THRESHOLD, generateFinishes, generateMoves } from "./moves.js";
+import {
+  MAX_MOVES,
+  TACTICAL_THRESHOLD,
+  generateFinishes,
+  generateMoves,
+} from "./moves.js";
 import { shouldKeepPool, generatePoolFinishes } from "./pool-finishes.js";
 import { TurnSearch, canPlanTurns, isFastSearch } from "./turn-search.js";
 import {
@@ -34,7 +48,14 @@ import {
 } from "./search-tuning.js";
 import { MoveCache } from "./move-cache.js";
 import { ManaCache } from "./mana-evaluation.js";
-import { QUIET_TAIL, canDeferTail, orderingHint, orderMoves, recordCutoff, selectBest } from "./ordering.js";
+import {
+  QUIET_TAIL,
+  canDeferTail,
+  orderingHint,
+  orderMoves,
+  recordCutoff,
+  selectBest,
+} from "./ordering.js";
 import {
   TranspositionTable,
   boundDepth,
@@ -122,7 +143,8 @@ export class FastSearcher {
     this.#windowThreat = tuning.winsNextTurnThreat;
     // The position key excludes the weights, threat tuning and static layout.
     const changed =
-      normalizedWeights !== this.#evalCacheWeights || this.#windowThreat !== this.#evalCacheThreat;
+      normalizedWeights !== this.#evalCacheWeights ||
+      this.#windowThreat !== this.#evalCacheThreat;
     if (changed || !sameSquares(this.#evalCacheSquares, this.root.squares)) {
       this.#evalCacheWeights = normalizedWeights;
       this.#evalCacheThreat = this.#windowThreat;
@@ -147,7 +169,10 @@ export class FastSearcher {
       let resumed = false;
       for (let depth = 1; depth <= maxDepth && !this.#isStopped();) {
         if (depth === 2) {
-          if (this.#nodes >= this.#nodeLimit || !this.#table.prepare(this.#checkTimeout, maxNodes)) {
+          if (
+            this.#nodes >= this.#nodeLimit ||
+            !this.#table.prepare(this.#checkTimeout, maxNodes)
+          ) {
             this.#stop = this.#nodes >= this.#nodeLimit ? "limit" : "deadline";
             break;
           }
@@ -174,16 +199,33 @@ export class FastSearcher {
             this.#nodeLimit = Math.trunc(maxNodes / 8);
           }
         }
-        const delta = completedDepth && depth >= tuning.aspirationMinDepth ? tuning.aspirationDelta : 0;
+        const delta =
+          completedDepth && depth >= tuning.aspirationMinDepth
+            ? tuning.aspirationDelta
+            : 0;
         let alphaStart = delta ? bestScore - delta : -INFINITY_SCORE;
         let betaStart = delta ? bestScore + delta : INFINITY_SCORE;
-        let outcome = this.#searchRoot(depth, bestMove, alphaStart, betaStart, bestMove);
+        let outcome = this.#searchRoot(
+          depth,
+          bestMove,
+          alphaStart,
+          betaStart,
+          bestMove,
+        );
         for (let attempt = 0; delta && outcome.move && !this.#isStopped(); attempt++) {
           const { score } = outcome;
-          if (score <= alphaStart) alphaStart = attempt ? -INFINITY_SCORE : score - 2 * delta;
-          else if (score >= betaStart) betaStart = attempt ? INFINITY_SCORE : score + 2 * delta;
+          if (score <= alphaStart)
+            alphaStart = attempt ? -INFINITY_SCORE : score - 2 * delta;
+          else if (score >= betaStart)
+            betaStart = attempt ? INFINITY_SCORE : score + 2 * delta;
           else break;
-          outcome = this.#searchRoot(depth, outcome.move, alphaStart, betaStart, bestMove);
+          outcome = this.#searchRoot(
+            depth,
+            outcome.move,
+            alphaStart,
+            betaStart,
+            bestMove,
+          );
         }
         if (this.#isStopped("win")) return this.#win(this.#winLength);
         if (outcome.move === 0) break;
@@ -226,7 +268,11 @@ export class FastSearcher {
         // All retained plans can lose while a pruned first move still defends.
         resumed = true;
       }
-      return this.#result(bestMove, Math.min(bestScore, MAX_NONTERMINAL_SCORE), completedDepth);
+      return this.#result(
+        bestMove,
+        Math.min(bestScore, MAX_NONTERMINAL_SCORE),
+        completedDepth,
+      );
     } finally {
       this.#tables = DEFAULT_EVAL_TABLES;
       this.#cacheFutilityUpper = false;
@@ -237,7 +283,13 @@ export class FastSearcher {
   }
 
   #result(move: number, score: number, depth: number): SearchOutcome {
-    return { move, score, depth, nodes: this.#nodes, supported: !this.#isStopped("unsupported") };
+    return {
+      move,
+      score,
+      depth,
+      nodes: this.#nodes,
+      supported: !this.#isStopped("unsupported"),
+    };
   }
 
   #win(length: number): SearchOutcome {
@@ -259,7 +311,17 @@ export class FastSearcher {
     const killerA = i32(this.#killers, 0);
     const killerB = i32(this.#killers, 1);
     const base = position.active * BOARD_CELLS * BOARD_CELLS;
-    orderMoves(buffer, keys, count, 0, previousBest, killerA, killerB, this.#history, base);
+    orderMoves(
+      buffer,
+      keys,
+      count,
+      0,
+      previousBest,
+      killerA,
+      killerB,
+      this.#history,
+      base,
+    );
     let alpha = alphaStart;
     let bestMove = 0;
     let bestScore = -INFINITY_SCORE;
@@ -269,22 +331,42 @@ export class FastSearcher {
       const move = i32(buffer, index);
       const winner = this.#prepareChild(position, move, 0);
       const beta = index === 0 ? betaStart : alpha + 1;
-      let score = this.#searchPreparedChild(position, winner, 0, depth - 1, alpha, beta);
+      let score = this.#searchPreparedChild(
+        position,
+        winner,
+        0,
+        depth - 1,
+        alpha,
+        beta,
+      );
       if (index !== 0 && score > alpha && !this.#isStopped()) {
-        score = this.#searchPreparedChild(position, winner, 0, depth - 1, alpha, betaStart);
+        score = this.#searchPreparedChild(
+          position,
+          winner,
+          0,
+          depth - 1,
+          alpha,
+          betaStart,
+        );
       }
       if (this.#isStopped()) break;
       if (score > bestScore) {
         bestScore = score;
         bestMove = move;
-        const incumbent = completedIncumbent !== 0 && i32(buffer, 0) === completedIncumbent;
-        bestVerifiedChallenger = score > alpha && incumbent && move !== completedIncumbent;
+        const incumbent =
+          completedIncumbent !== 0 && i32(buffer, 0) === completedIncumbent;
+        bestVerifiedChallenger =
+          score > alpha && incumbent && move !== completedIncumbent;
         if (score > alpha) alpha = score;
       }
       if (alpha >= betaStart) break;
     }
     if (bestMove === 0) return { move: i32(buffer, 0), score: 0 };
-    return { move: bestMove, score: bestScore, verifiedChallenger: bestVerifiedChallenger };
+    return {
+      move: bestMove,
+      score: bestScore,
+      verifiedChallenger: bestVerifiedChallenger,
+    };
   }
 
   #prepareChild(parent: FastPosition, move: number, ply: number): number {
@@ -366,7 +448,8 @@ export class FastSearcher {
     if (futilityEnabled && !this.#beginWorkUnit()) return 0;
     let envelope: number | undefined;
     if (futilityEnabled && canDeferTail(position, hint, killerA, killerB)) {
-      envelope = this.#evaluateStatic(position, rawLo, rawHi) + tuning.futilityMargin * depth;
+      envelope =
+        this.#evaluateStatic(position, rawLo, rawHi) + tuning.futilityMargin * depth;
     }
     const skipTail = envelope !== undefined && envelope <= alphaInput;
     let count = 1;
@@ -377,7 +460,17 @@ export class FastSearcher {
           ? this.#evaluateStatic(position, rawLo, rawHi)
           : this.#staticScore(position, rawLo, rawHi);
       const base = position.active * BOARD_CELLS * BOARD_CELLS;
-      count = orderMoves(buffer, keys, count, commutingMove, ttMove, killerA, killerB, this.#history, base);
+      count = orderMoves(
+        buffer,
+        keys,
+        count,
+        commutingMove,
+        ttMove,
+        killerA,
+        killerB,
+        this.#history,
+        base,
+      );
     }
     let prunedAt: number | undefined;
     let bestScore = -INFINITY_SCORE;
@@ -390,7 +483,9 @@ export class FastSearcher {
       const tactical = skipTail || i32(keys, index) >= TACTICAL_THRESHOLD;
       if (!tactical && bestMove !== 0) {
         if (index < moveLimit && futilityEnabled) {
-          envelope ??= this.#evaluateStatic(position, rawLo, rawHi) + tuning.futilityMargin * depth;
+          envelope ??=
+            this.#evaluateStatic(position, rawLo, rawHi) +
+            tuning.futilityMargin * depth;
           if (envelope <= alphaInput) prunedAt = envelope;
         }
         if (index >= moveLimit || prunedAt !== undefined) {
@@ -402,16 +497,42 @@ export class FastSearcher {
       const winner = this.#prepareChild(position, move, ply);
       let score: number;
       if (index === 0) {
-        score = this.#searchPreparedChild(position, winner, ply, depth - 1, alpha, beta);
+        score = this.#searchPreparedChild(
+          position,
+          winner,
+          ply,
+          depth - 1,
+          alpha,
+          beta,
+        );
       } else {
         let reduction = 0;
-        if (tuning.lateMoveReduction && !tactical && depth >= 3 && index >= tuning.lateMoveIndex) {
+        if (
+          tuning.lateMoveReduction &&
+          !tactical &&
+          depth >= 3 &&
+          index >= tuning.lateMoveIndex
+        ) {
           reduction = index >= tuning.lateMoveDeepIndex ? 2 : 1;
           if (reduction >= depth) reduction = depth - 1;
         }
-        score = this.#searchPreparedChild(position, winner, ply, depth - 1 - reduction, alpha, alpha + 1);
+        score = this.#searchPreparedChild(
+          position,
+          winner,
+          ply,
+          depth - 1 - reduction,
+          alpha,
+          alpha + 1,
+        );
         if (!this.#isStopped() && score > alpha && (reduction > 0 || score < beta)) {
-          score = this.#searchPreparedChild(position, winner, ply, depth - 1, alpha, beta);
+          score = this.#searchPreparedChild(
+            position,
+            winner,
+            ply,
+            depth - 1,
+            alpha,
+            beta,
+          );
         }
       }
       if (this.#isStopped()) return 0;
@@ -421,7 +542,15 @@ export class FastSearcher {
       }
       if (score > alpha) alpha = score;
       if (alpha >= beta) {
-        recordCutoff(this.#killers, this.#history, position, move, ply, depth, tactical);
+        recordCutoff(
+          this.#killers,
+          this.#history,
+          position,
+          move,
+          ply,
+          depth,
+          tactical,
+        );
         break;
       }
     }
@@ -435,9 +564,22 @@ export class FastSearcher {
     if (previous === undefined || depth >= boundDepth(previous)) {
       const selective = this.#selectiveEpoch !== selectiveEpoch;
       const cacheUpper = this.#cacheFutilityUpper;
-      const bound = transpositionBound(depth, bestScore, alphaInput, beta, selective, cacheUpper, prunedAt);
+      const bound = transpositionBound(
+        depth,
+        bestScore,
+        alphaInput,
+        beta,
+        selective,
+        cacheUpper,
+        prunedAt,
+      );
       if (bound !== undefined) {
-        table.store(keyLo, keyHi, bound, skipTail ? hint : orderingHint(bestMove, buffer, keys, count));
+        table.store(
+          keyLo,
+          keyHi,
+          bound,
+          skipTail ? hint : orderingHint(bestMove, buffer, keys, count),
+        );
       }
     }
     return bestScore;
@@ -447,7 +589,8 @@ export class FastSearcher {
   #commutingMonMoveContext(position: FastPosition, ply: number): number {
     if (ply === 0) return 0;
     const previous = i32(this.#moveAtPly, ply - 1);
-    return moveType(previous) === MOVE_MON && at(this.#positions, ply - 1).active === position.active
+    return moveType(previous) === MOVE_MON &&
+      at(this.#positions, ply - 1).active === position.active
       ? previous
       : 0;
   }
@@ -464,7 +607,14 @@ export class FastSearcher {
       const pool = i32(POOL_INDICES, index);
       this.#turns.beginPass();
       const before = this.#nodes;
-      const length = this.#findFinish(ply, depth, before + budget, undefined, pool, splitAt);
+      const length = this.#findFinish(
+        ply,
+        depth,
+        before + budget,
+        undefined,
+        pool,
+        splitAt,
+      );
       if (this.#isStopped()) return 0;
       if (length > 0) {
         if (reply) this.#replyPool = index;
@@ -478,16 +628,25 @@ export class FastSearcher {
     }
     if (retry < 0) return 0;
     const { active, whiteScore, blackScore, potions } = at(this.#positions, ply);
-    const lastStep = this.root.monsMoves === MONS_MOVES_PER_TURN && this.root.actionsUsed > 0;
+    const lastStep =
+      this.root.monsMoves === MONS_MOVES_PER_TURN && this.root.actionsUsed > 0;
     const canBorrow = (active ? blackScore : whiteScore) + 3 >= TARGET_SCORE;
     const fastPotions = isFastSearch(this.#nodeLimit) ? i32(potions, active) : 0;
-    const retryBudget = lastStep && fastPotions ? Math.min(budget, 128 * fastPotions) : budget;
+    const retryBudget =
+      lastStep && fastPotions ? Math.min(budget, 128 * fastPotions) : budget;
     const extra = Math.max(budget - leastWork, canBorrow ? retryBudget : 0);
     const end = reply ? Math.min(limit, this.#nodes + extra) : limit;
     if (this.#nodes >= end) return 0;
     // The first pass marked partially explored positions as seen.
     this.#turns.beginPass();
-    const length = this.#findFinish(ply, depth, end, undefined, i32(POOL_INDICES, retry), ply + 1);
+    const length = this.#findFinish(
+      ply,
+      depth,
+      end,
+      undefined,
+      i32(POOL_INDICES, retry),
+      ply + 1,
+    );
     if (length && reply) this.#replyPool = retry;
     return length;
   }
@@ -520,22 +679,28 @@ export class FastSearcher {
       if (child.active !== position.active) continue;
       if (pool !== undefined) {
         const scalar = scalarIndex(child);
-        if (this.#turns.repeated(stateKeyLo(child, scalar), stateKeyHi(child, scalar))) continue;
+        if (this.#turns.repeated(stateKeyLo(child, scalar), stateKeyHi(child, scalar)))
+          continue;
       }
-      const scored = child.whiteScore !== position.whiteScore || child.blackScore !== position.blackScore;
-      const nextPool = scored && pool !== undefined && !shouldKeepPool(child, pool) ? undefined : pool;
+      const scored =
+        child.whiteScore !== position.whiteScore ||
+        child.blackScore !== position.blackScore;
+      const nextPool =
+        scored && pool !== undefined && !shouldKeepPool(child, pool) ? undefined : pool;
       let end = limit;
       if (ply === splitAt && i + 1 < count) {
         const { active, monLocations, cells, potions, monsMoves } = position;
         const from = moveFrom(move);
         const approach =
-          moveType(move) === MOVE_MON && from === i32(monLocations, monId(KIND_SPIRIT, active));
+          moveType(move) === MOVE_MON &&
+          from === i32(monLocations, monId(KIND_SPIRIT, active));
         const score = active ? position.blackScore : position.whiteScore;
         const onePointReply = active !== this.root.active && score + 1 >= TARGET_SCORE;
         const urgent = approach && !onePointReply && i32(keys, i) >= TACTICAL_THRESHOLD;
         const held = cellMana(cells[from] ?? 0);
         const drainer = i32(monLocations, monId(KIND_DRAINER, active));
-        const splitScore = score + 2 === TARGET_SCORE && cellMana(cells[drainer] ?? 0) === active + 1;
+        const splitScore =
+          score + 2 === TARGET_SCORE && cellMana(cells[drainer] ?? 0) === active + 1;
         const relay = (urgent && !splitScore) || (held && held !== active + 1);
         const available = i === 0 ? i32(potions, active) : 0;
         const committed = ply === 0 && monsMoves > 0 && available > 0 && relay;
@@ -545,7 +710,14 @@ export class FastSearcher {
         const share = Math.trunc((limit - this.#nodes) * fraction);
         end = Math.min(limit, this.#nodes + Math.max(16, share));
       }
-      const finish = this.#findFinish(ply + 1, maxDepth, end, monLimit, nextPool, splitAt);
+      const finish = this.#findFinish(
+        ply + 1,
+        maxDepth,
+        end,
+        monLimit,
+        nextPool,
+        splitAt,
+      );
       if (finish > 0) return finish;
       if (end < limit && this.#nodes === end) truncated = true;
     }
@@ -579,10 +751,19 @@ export class FastSearcher {
     const slot = ((keyLo ^ (keyHi * 3)) & EVAL_CACHE_MASK) << 2;
     const cache = this.#evalCache;
     let value: number;
-    if (cache[slot + 2] === this.#evalEpoch && cache[slot] === keyLo && cache[slot + 1] === keyHi) {
+    if (
+      cache[slot + 2] === this.#evalEpoch &&
+      cache[slot] === keyLo &&
+      cache[slot + 1] === keyHi
+    ) {
       value = i32(cache, slot + 3) / 2;
     } else {
-      value = evaluateWithTables(position, this.#tables, this.#windowThreat, this.#manaCache);
+      value = evaluateWithTables(
+        position,
+        this.#tables,
+        this.#windowThreat,
+        this.#manaCache,
+      );
       if (value > MAX_NONTERMINAL_SCORE) value = MAX_NONTERMINAL_SCORE;
       else if (value < -MAX_NONTERMINAL_SCORE) value = -MAX_NONTERMINAL_SCORE;
       cache[slot] = keyLo;
@@ -593,7 +774,11 @@ export class FastSearcher {
     return position.active === 0 ? value : -value;
   }
 
-  #staticScore(position: FastPosition, precomputedKeyLo?: number, precomputedKeyHi?: number): number {
+  #staticScore(
+    position: FastPosition,
+    precomputedKeyLo?: number,
+    precomputedKeyHi?: number,
+  ): number {
     if (!this.#beginWorkUnit()) return 0;
     return this.#evaluateStatic(position, precomputedKeyLo, precomputedKeyHi);
   }

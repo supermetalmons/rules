@@ -41,10 +41,10 @@ game -> rules -> board -> model
 
 `engine/model/domain.ts` has one type-only geometry dependency for the shared
 location shape. The architecture test enforces all other engine direction,
-acyclic imports, a flat automove directory, direct-import rules, a 12,000-line
-total limit and an 800-line per-module ceiling. Modules
-over the preferred 600-line limit must have a current cohesion reason in that
-test.
+acyclic imports, a flat automove directory and direct-import rules. The
+package check counts minified JavaScript including the shared module once
+per entry point. The rules-only entry has a budget of 64 KiB and the full
+entry has a budget of 144 KiB.
 
 ## Rules and previews
 
@@ -668,6 +668,22 @@ runtime, declaration, and tarball surfaces. The compressed rules regression
 corpus is run through `./scripts/run-rules-tests.sh`; an integrity-only
 complete-games check is available as
 `node ./scripts/run-complete-games.mjs --check-only`.
+
+The packed-transition test applies every generated move at each recorded
+position both to the packed board and to an independent rules-engine fork.
+It compares the resulting cells, scores, counters, winner, derived indices
+and incremental hash. Move generation is selective, so separate fallback
+tests cover legal inputs outside that selection.
+
+After building, run
+`node scripts/check-automove-performance.mjs --baseline path/to/mons-rules.js`
+on an idle machine. Keep the reference entry beside its own `rules-core.js`.
+The check alternates builds on the same 96 recorded starts after 12 warmups
+per mode and fails if mean suggestion time increases by more than 5% in any
+mode. The default fixed clock measures full work, including searches that
+would hit a live deadline. Add `--live` to check caller latency. The report
+lists changes in selected moves separately. Keep this comparison outside
+parallel CI jobs to reduce timing noise.
 
 Release preparation uses `npm run bump`, followed by
 `npm run publish -- --check-only`; `npm run publish` performs the validated
