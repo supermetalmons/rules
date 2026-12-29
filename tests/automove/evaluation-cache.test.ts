@@ -4,9 +4,9 @@ import { tryLoadPosition } from "../../src/automove/bridge.js";
 import * as evaluation from "../../src/automove/evaluation.js";
 import {
   DEFAULT_WEIGHTS,
-  LEARNED_PRO_WEIGHTS,
   normalizeEvalWeights,
 } from "../../src/automove/evaluation-weights.js";
+import { PRO_SEARCH_TUNING } from "../../src/automove/selector.js";
 import { FastSearcher } from "../../src/automove/search.js";
 import { MAX_NONTERMINAL_SCORE } from "../../src/automove/search-tuning.js";
 import { gameFen, parseGameFen } from "../../src/engine/codec/game-board.js";
@@ -44,18 +44,31 @@ describe("packed evaluation cache", () => {
     if (game === undefined) throw new Error("half-point fixture must parse");
     const searcher = new FastSearcher();
     expect(tryLoadPosition(searcher.root, game, 40)).toBe(true);
-    const limits = Object.freeze({ maxDepth: 2, maxNodes: 10_000 });
+    const limits = Object.freeze({
+      maxDepth: 2,
+      maxNodes: 10_000,
+      tuning: PRO_SEARCH_TUNING,
+    });
     const evaluate = vi.spyOn(evaluation, "evaluateWithTables");
     try {
-      const first = searcher.search(limits, () => false, LEARNED_PRO_WEIGHTS);
+      const first = searcher.search(limits, () => false);
       expect(Number.isInteger(first.score)).toBe(false);
       expect(Number.isInteger(first.score * 2)).toBe(true);
       const misses = evaluate.mock.calls.length;
       expect(misses).toBeGreaterThan(0);
       evaluate.mockClear();
 
-      expect(searcher.search(limits, () => false, LEARNED_PRO_WEIGHTS)).toEqual(first);
+      expect(searcher.search(limits, () => false)).toEqual(first);
       expect(evaluate.mock.calls.length).toBeLessThan(misses);
+
+      evaluate.mockClear();
+      const base = searcher.search(
+        { ...limits, tuning: { ...PRO_SEARCH_TUNING, model: "base" } },
+        () => false,
+      );
+      expect(evaluate).toHaveBeenCalled();
+      expect(Number.isInteger(base.score)).toBe(true);
+      expect(searcher.search(limits, () => false)).toEqual(first);
     } finally {
       evaluate.mockRestore();
     }

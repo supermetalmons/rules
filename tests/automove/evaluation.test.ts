@@ -30,7 +30,6 @@ import {
   LEARNED_PRO_MODEL_SHA256,
   LEARNED_PRO_RESIDUAL_SCALE,
   LEARNED_PRO_TABLE_SHA256,
-  LEARNED_PRO_WEIGHTS,
   NORMAL_WEIGHTS,
   createEvalTables,
   memoizedNormalizedEvalWeights,
@@ -201,7 +200,7 @@ function referenceLearnedResidual(position: FastPosition, table: Int16Array): nu
 }
 
 function learnedResidual(position: FastPosition): number {
-  const learned = createEvalTables(LEARNED_PRO_WEIGHTS);
+  const learned = createEvalTables(DEFAULT_WEIGHTS, "learned-pro");
   const baseline = createEvalTables(DEFAULT_WEIGHTS);
   const table = learned.learnedPro;
   if (table === undefined) throw new Error("learned Pro table missing");
@@ -248,20 +247,14 @@ describe("evaluation weight profiles", () => {
     expect(memoizedNormalizedEvalWeights(NORMAL_WEIGHTS)).toBe(NORMAL_WEIGHTS);
   });
 
-  it("keeps the learned Pro model isolated behind its weight identity", () => {
-    expect(LEARNED_PRO_WEIGHTS).not.toBe(DEFAULT_WEIGHTS);
-    expect(LEARNED_PRO_WEIGHTS).toEqual(DEFAULT_WEIGHTS);
-    expect(Object.isFrozen(LEARNED_PRO_WEIGHTS)).toBe(true);
-    expect(memoizedNormalizedEvalWeights(LEARNED_PRO_WEIGHTS)).toBe(
-      LEARNED_PRO_WEIGHTS,
-    );
-    expect(createEvalTables(DEFAULT_WEIGHTS).learnedPro).toBeUndefined();
-    expect(createEvalTables(NORMAL_WEIGHTS).learnedPro).toBeUndefined();
-    expect(
-      createEvalTables(normalizeEvalWeights({ ...LEARNED_PRO_WEIGHTS })).learnedPro,
-    ).toBeUndefined();
+  it("selects the learned Pro model independently of weight identity", () => {
+    const custom = normalizeEvalWeights({ ...DEFAULT_WEIGHTS });
+    for (const weights of [DEFAULT_WEIGHTS, NORMAL_WEIGHTS, custom]) {
+      expect(createEvalTables(weights).learnedPro).toBeUndefined();
+      expect(createEvalTables(weights, "learned-pro").learnedPro).toBeDefined();
+    }
 
-    const table = createEvalTables(LEARNED_PRO_WEIGHTS).learnedPro;
+    const table = createEvalTables(DEFAULT_WEIGHTS, "learned-pro").learnedPro;
     expect(table).toBeDefined();
     if (table === undefined) throw new Error("learned Pro table missing");
     expect(table.length).toBe(5 * 5 * BOARD_CELLS);

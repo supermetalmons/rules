@@ -3,10 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import { moveToInputs, tryLoadPosition } from "../../src/automove/bridge.js";
 import {
   DEFAULT_WEIGHTS,
-  LEARNED_PRO_WEIGHTS,
   NORMAL_WEIGHTS,
 } from "../../src/automove/evaluation-weights.js";
 import { WIN_VALUE } from "../../src/automove/evaluation.js";
+import { TurnSearch } from "../../src/automove/turn-search.js";
 import { FastSearcher } from "../../src/automove/search.js";
 import { orderMoves } from "../../src/automove/ordering.js";
 import {
@@ -27,6 +27,7 @@ import {
   FAST_SEARCH_TUNING,
   NORMAL_SEARCH_TUNING,
   PACKED_SELECTION_PROFILES,
+  PRO_SEARCH_TUNING,
 } from "../../src/automove/selector.js";
 import { GameVariant } from "../../src/engine/board/config.js";
 import { BOARD_CELLS } from "../../src/engine/board/geometry.js";
@@ -67,11 +68,11 @@ describe("packed automove search", () => {
       },
       pro: {
         budgetMs: 650,
-        weights: LEARNED_PRO_WEIGHTS,
+        weights: DEFAULT_WEIGHTS,
         limits: {
           maxDepth: 40,
           maxNodes: 2_000_000,
-          tuning: DEFAULT_TUNING,
+          tuning: PRO_SEARCH_TUNING,
         },
       },
     });
@@ -84,8 +85,13 @@ describe("packed automove search", () => {
     expect([
       FAST_SEARCH_TUNING.winsNextTurnThreat,
       NORMAL_SEARCH_TUNING.winsNextTurnThreat,
-      DEFAULT_TUNING.winsNextTurnThreat,
+      PRO_SEARCH_TUNING.winsNextTurnThreat,
     ]).toEqual([2_500, 0, 0]);
+    expect(
+      Object.values(PACKED_SELECTION_PROFILES).map(
+        (p) => p.limits.tuning.replyRetryPerPotion,
+      ),
+    ).toEqual([128, 0, 0]);
   });
 
   it("selects a legal root move at each fixed node ceiling", () => {
@@ -112,6 +118,28 @@ describe("packed automove search", () => {
       ).toBe("events");
     }
   }, 60_000);
+
+  it("uses the configured planner even when custom budgets cross the old thresholds", () => {
+    const select = vi.spyOn(TurnSearch.prototype, "select").mockReturnValue(undefined);
+    const searcher = loadedSearcher();
+    try {
+      for (const [planner, maxNodes] of [
+        ["pro", 39_936],
+        ["normal", 39_936],
+        ["fast", 100_000],
+      ] as const) {
+        const { limits, weights } = PACKED_SELECTION_PROFILES[planner];
+        searcher.search({ ...limits, maxNodes }, () => false, weights);
+      }
+      expect(select.mock.calls.map(([, , tier]) => tier)).toEqual([
+        "pro",
+        "normal",
+        "fast",
+      ]);
+    } finally {
+      select.mockRestore();
+    }
+  });
 
   it("checks the cooperative timeout every 2,048 nodes", () => {
     const game = new MonsGame(true, GameVariant.Classic);
@@ -263,6 +291,25 @@ describe("packed automove search", () => {
     expect(game.fork().processInput(moveToInputs(outcome.move)).kind).toBe("events");
   }, 15_000);
 
+  it("can keep the completed root even with the Pro model enabled", () => {
+    const game = MonsGame.fromFen(VERIFIED_CHALLENGER_FEN);
+    if (!game) throw new Error("challenger fixture must parse");
+    const { limits, weights } = PACKED_SELECTION_PROFILES.pro;
+    const searcher = loadedSearcher(game);
+    const completed = searcher.search({ ...limits, maxDepth: 7 }, () => false, weights);
+    const interrupted = searcher.search(
+      {
+        ...limits,
+        maxDepth: 8,
+        tuning: { ...limits.tuning, retainVerifiedChallenger: false },
+      },
+      () => false,
+      weights,
+    );
+    expect(interrupted.move).not.toBe(16_729_832);
+    expect(interrupted).toEqual({ ...completed, nodes: limits.maxNodes });
+  }, 15_000);
+
   it("keeps bomb-fainted Demon replies representable in the tactical search", () => {
     const game = MonsGame.fromFen(BOMB_DEMON_FEN, false);
     expect(game).toBeDefined();
@@ -297,6 +344,22 @@ describe("packed automove search", () => {
     [{ maxDepth: MAX_SEARCH_DEPTH + 1, maxNodes: 1 }, RangeError],
     [{ maxDepth: 1, maxNodes: -1 }, RangeError],
     [{ maxDepth: 1, maxNodes: 1, tuning: {} }, TypeError],
+    [
+      { maxDepth: 1, maxNodes: 1, tuning: { ...DEFAULT_TUNING, planner: "unknown" } },
+      TypeError,
+    ],
+    [
+      { maxDepth: 1, maxNodes: 1, tuning: { ...DEFAULT_TUNING, model: "unknown" } },
+      TypeError,
+    ],
+    [
+      {
+        maxDepth: 1,
+        maxNodes: 1,
+        tuning: { ...DEFAULT_TUNING, cacheFutilityUpper: 1 },
+      },
+      TypeError,
+    ],
   ])("rejects invalid search limits %#", (limits, error) => {
     expect(() => normalizeSearchLimits(limits)).toThrow(error);
   });

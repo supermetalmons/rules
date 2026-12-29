@@ -1,11 +1,12 @@
 import { MAX_MOVES } from "./moves.js";
 import { WIN_VALUE } from "./evaluation.js";
+import type { EvaluationModel } from "./evaluation-weights.js";
 
 export const MAX_PLY = 48;
 export const MAX_SEARCH_DEPTH = MAX_PLY - 2;
 export const MAX_NONTERMINAL_SCORE = WIN_VALUE - MAX_PLY - 1;
 
-const defaults = {
+const tacticalDefaults = {
   lateMoveReduction: true,
   lateMoveIndex: 3,
   lateMoveDeepIndex: 8,
@@ -17,11 +18,26 @@ const defaults = {
   aspirationDelta: 0,
   aspirationMinDepth: 3,
   winsNextTurnThreat: 0,
+  replyRetryPerPotion: 0,
 };
 
-export const DEFAULT_TUNING = Object.freeze(defaults);
-export type SearchTuning = typeof DEFAULT_TUNING;
-export type NormalizedSearchTuning = SearchTuning;
+export type PlannerTier = "fast" | "normal" | "pro";
+export type SearchTuning = Readonly<
+  typeof tacticalDefaults & {
+    planner: PlannerTier;
+    model: EvaluationModel;
+    cacheFutilityUpper: boolean;
+    retainVerifiedChallenger: boolean;
+  }
+>;
+
+export const DEFAULT_TUNING: SearchTuning = Object.freeze({
+  ...tacticalDefaults,
+  planner: "fast",
+  model: "base",
+  cacheFutilityUpper: false,
+  retainVerifiedChallenger: false,
+});
 
 export type SearchLimits = {
   readonly maxDepth: number;
@@ -73,7 +89,7 @@ export function normalizeSearchLimits(limits: unknown): NormalizedSearchLimits {
   });
 }
 
-function normalizeSearchTuning(tuning: unknown): NormalizedSearchTuning {
+function normalizeSearchTuning(tuning: unknown): SearchTuning {
   if (typeof tuning !== "object" || tuning === null || Array.isArray(tuning)) {
     throw new TypeError("fast search tuning must be an object");
   }
@@ -98,7 +114,19 @@ function normalizeSearchTuning(tuning: unknown): NormalizedSearchTuning {
     return value;
   }
 
+  const planner = values["planner"];
+  if (planner !== "fast" && planner !== "normal" && planner !== "pro") {
+    throw new TypeError("tuning.planner must be fast, normal or pro");
+  }
+  const model = values["model"];
+  if (model !== "base" && model !== "learned-pro") {
+    throw new TypeError("tuning.model must be base or learned-pro");
+  }
   return Object.freeze({
+    planner,
+    model,
+    cacheFutilityUpper: flag("cacheFutilityUpper"),
+    retainVerifiedChallenger: flag("retainVerifiedChallenger"),
     lateMoveReduction: flag("lateMoveReduction"),
     lateMoveIndex: integer("lateMoveIndex", MAX_MOVES),
     lateMoveDeepIndex: integer("lateMoveDeepIndex", MAX_MOVES),
@@ -110,5 +138,6 @@ function normalizeSearchTuning(tuning: unknown): NormalizedSearchTuning {
     aspirationDelta: integer("aspirationDelta", MAX_NONTERMINAL_SCORE),
     aspirationMinDepth: integer("aspirationMinDepth", MAX_SEARCH_DEPTH),
     winsNextTurnThreat: integer("winsNextTurnThreat", MAX_NONTERMINAL_SCORE),
+    replyRetryPerPotion: integer("replyRetryPerPotion", Number.MAX_SAFE_INTEGER),
   });
 }

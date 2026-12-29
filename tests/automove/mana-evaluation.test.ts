@@ -14,7 +14,6 @@ import { evaluateWithTables } from "../../src/automove/evaluation.js";
 import {
   DEFAULT_EVAL_TABLES,
   DEFAULT_WEIGHTS,
-  LEARNED_PRO_WEIGHTS,
   createEvalTables,
   normalizeEvalWeights,
 } from "../../src/automove/evaluation-weights.js";
@@ -110,7 +109,7 @@ describe("mana summaries", () => {
     );
     for (const tables of [
       DEFAULT_EVAL_TABLES,
-      createEvalTables(LEARNED_PRO_WEIGHTS),
+      createEvalTables(DEFAULT_WEIGHTS, "learned-pro"),
       custom,
     ]) {
       for (const node of [

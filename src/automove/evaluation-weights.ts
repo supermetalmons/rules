@@ -103,7 +103,7 @@ export const NORMAL_WEIGHTS: EvalWeights = normalizeEvalWeights({
   threatMoverScaleSpare: 35,
 });
 
-export const LEARNED_PRO_WEIGHTS: EvalWeights = normalizeEvalWeights(DEFAULT_WEIGHTS);
+export type EvaluationModel = "base" | "learned-pro";
 
 export const LEARNED_PRO_MODEL_FILE_SHA256 =
   "64e7236d7d22c93dc5d7cbbc79874875b10e0109793d45d71a924dff49990f0f";
@@ -282,13 +282,16 @@ function threatTables(weights: EvalWeights) {
   return { threatImmediate, threatWalk };
 }
 
-export function createEvalTables(weights: EvalWeights) {
+export function createEvalTables(
+  weights: EvalWeights,
+  model: EvaluationModel = "base",
+) {
   const scoreShape = scoreShapeTable(weights);
   const drainerTrip = drainerTripTable(weights);
   return {
     weights,
     learnedPro:
-      weights === LEARNED_PRO_WEIGHTS ? memoizedLearnedProPhaseNumerators() : undefined,
+      model === "learned-pro" ? memoizedLearnedProPhaseNumerators() : undefined,
     manaPointsAttraction: manaPointsAttractionTable(weights.manaPointsAttraction),
     manaToOwnerPool: distanceTable(weights.manaToOwnerPool),
     manaToNearestPool: manaStepQueueTable(weights),
@@ -317,7 +320,7 @@ export function createEvalTables(weights: EvalWeights) {
 export const DEFAULT_EVAL_TABLES = createEvalTables(DEFAULT_WEIGHTS);
 
 const NORMALIZED_WEIGHTS_MEMO = new WeakMap<object, EvalWeights>();
-for (const weights of [DEFAULT_WEIGHTS, NORMAL_WEIGHTS, LEARNED_PRO_WEIGHTS])
+for (const weights of [DEFAULT_WEIGHTS, NORMAL_WEIGHTS])
   NORMALIZED_WEIGHTS_MEMO.set(weights, weights);
 
 export function memoizedNormalizedEvalWeights(weights: EvalWeights): EvalWeights {
@@ -330,14 +333,20 @@ export function memoizedNormalizedEvalWeights(weights: EvalWeights): EvalWeights
   return normalized;
 }
 
-const EVAL_TABLES_MEMO = new WeakMap<EvalWeights, EvalTables>();
+const EVAL_TABLES_MEMO = {
+  base: new WeakMap<EvalWeights, EvalTables>([[DEFAULT_WEIGHTS, DEFAULT_EVAL_TABLES]]),
+  "learned-pro": new WeakMap<EvalWeights, EvalTables>(),
+};
 
-export function memoizedEvalTables(normalizedWeights: EvalWeights): EvalTables {
-  if (normalizedWeights === DEFAULT_WEIGHTS) return DEFAULT_EVAL_TABLES;
-  let tables = EVAL_TABLES_MEMO.get(normalizedWeights);
+export function memoizedEvalTables(
+  weights: EvalWeights,
+  model: EvaluationModel,
+): EvalTables {
+  const cache = EVAL_TABLES_MEMO[model];
+  let tables = cache.get(weights);
   if (tables === undefined) {
-    tables = createEvalTables(normalizedWeights);
-    EVAL_TABLES_MEMO.set(normalizedWeights, tables);
+    tables = createEvalTables(weights, model);
+    cache.set(weights, tables);
   }
   return tables;
 }

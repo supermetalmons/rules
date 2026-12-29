@@ -7,7 +7,6 @@ import {
 import { moveToInputs, tryLoadPosition } from "./bridge.js";
 import {
   DEFAULT_WEIGHTS,
-  LEARNED_PRO_WEIGHTS,
   NORMAL_WEIGHTS,
   type EvalWeights,
 } from "./evaluation-weights.js";
@@ -16,11 +15,11 @@ import { DEFAULT_TUNING, type SearchTuning } from "./search-tuning.js";
 import { FastPosition } from "./state.js";
 
 export type AutomoveClock = () => number;
-export type AutomovePreference = "fast" | "normal" | "pro";
+export type AutomovePreference = keyof typeof PACKED_SELECTION_PROFILES;
 type SearcherRef = { deref(): FastSearcher | undefined };
 type WeakRefGlobal = { WeakRef?: new (target: FastSearcher) => SearcherRef };
 
-export const NORMAL_SEARCH_TUNING = Object.freeze({
+const shallowTuning = {
   ...DEFAULT_TUNING,
   lateMoveIndex: 2,
   lateMoveDeepIndex: 6,
@@ -28,11 +27,26 @@ export const NORMAL_SEARCH_TUNING = Object.freeze({
   moveCountFactor: 7,
   aspirationDelta: 600,
   aspirationMinDepth: 2,
-}) satisfies SearchTuning;
+};
 
 export const FAST_SEARCH_TUNING = Object.freeze({
-  ...NORMAL_SEARCH_TUNING,
-  winsNextTurnThreat: 2500,
+  ...shallowTuning,
+  planner: "fast",
+  winsNextTurnThreat: 2_500,
+  replyRetryPerPotion: 128,
+}) satisfies SearchTuning;
+
+export const NORMAL_SEARCH_TUNING = Object.freeze({
+  ...shallowTuning,
+  planner: "normal",
+  cacheFutilityUpper: true,
+}) satisfies SearchTuning;
+
+export const PRO_SEARCH_TUNING = Object.freeze({
+  ...DEFAULT_TUNING,
+  planner: "pro",
+  model: "learned-pro",
+  retainVerifiedChallenger: true,
 }) satisfies SearchTuning;
 
 function profile(
@@ -48,7 +62,7 @@ function profile(
 export const PACKED_SELECTION_PROFILES = Object.freeze({
   fast: profile(50, 39_936, DEFAULT_WEIGHTS, FAST_SEARCH_TUNING),
   normal: profile(150, 184_000, NORMAL_WEIGHTS, NORMAL_SEARCH_TUNING),
-  pro: profile(650, 2_000_000, LEARNED_PRO_WEIGHTS, DEFAULT_TUNING),
+  pro: profile(650, 2_000_000, DEFAULT_WEIGHTS, PRO_SEARCH_TUNING),
 });
 
 type PackedSelectionResult =

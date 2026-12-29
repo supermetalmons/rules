@@ -4,7 +4,6 @@ import { FAST_WORKSPACE_ALLOCATION_FAILED } from "../../src/automove/allocation.
 import { moveToInputs } from "../../src/automove/bridge.js";
 import {
   DEFAULT_WEIGHTS,
-  LEARNED_PRO_WEIGHTS,
   NORMAL_WEIGHTS,
 } from "../../src/automove/evaluation-weights.js";
 import { FastSearcher } from "../../src/automove/search.js";
@@ -389,10 +388,22 @@ describe("packed automove suggestion", () => {
           result.type === "return" ? result.value.nodes : undefined,
         ),
       ).toEqual([39_936, 184_000, 2_000_000]);
+      expect(
+        search.mock.calls.map(([{ tuning }]) => [
+          tuning?.planner,
+          tuning?.model,
+          tuning?.cacheFutilityUpper,
+          tuning?.retainVerifiedChallenger,
+        ]),
+      ).toEqual([
+        ["fast", "base", false, false],
+        ["normal", "base", true, false],
+        ["pro", "learned-pro", false, true],
+      ]);
       expect(search.mock.calls.map(([, , weights]) => weights)).toEqual([
         DEFAULT_WEIGHTS,
         NORMAL_WEIGHTS,
-        LEARNED_PRO_WEIGHTS,
+        DEFAULT_WEIGHTS,
       ]);
     } finally {
       search.mockRestore();

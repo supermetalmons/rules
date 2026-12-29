@@ -4,7 +4,6 @@ import { tryLoadPosition } from "../../src/automove/bridge.js";
 import * as evaluation from "../../src/automove/evaluation.js";
 import {
   DEFAULT_WEIGHTS,
-  LEARNED_PRO_WEIGHTS,
   NORMAL_WEIGHTS,
   normalizeEvalWeights,
 } from "../../src/automove/evaluation-weights.js";
@@ -184,7 +183,11 @@ describe("futility pruning during search", () => {
       vi.spyOn(TranspositionTable.prototype, "moveAt").mockReturnValue(0);
       vi.spyOn(evaluation, "evaluateWithTables").mockReturnValue(0);
       const store = vi.spyOn(TranspositionTable.prototype, "store");
-      const tuning = { ...DEFAULT_TUNING, moveCountPruning: false };
+      const tuning = {
+        ...DEFAULT_TUNING,
+        cacheFutilityUpper: true,
+        moveCountPruning: false,
+      };
       const result = searcher.search(
         { maxDepth: 3, maxNodes: 20_000, tuning },
         () => false,
@@ -208,7 +211,12 @@ describe("futility pruning during search", () => {
     vi.spyOn(evaluation, "evaluateWithTables").mockImplementation(
       (position) => position.monsMoves * 30,
     );
-    const tuning = { ...DEFAULT_TUNING, moveCountPruning: false, futilityMargin: 10 };
+    const tuning = {
+      ...DEFAULT_TUNING,
+      cacheFutilityUpper: true,
+      moveCountPruning: false,
+      futilityMargin: 10,
+    };
     const limits = { maxDepth: 4, maxNodes: 20_000, tuning };
     searcher.search(limits, () => false, NORMAL_WEIGHTS);
     const margins = new Set<number>();
@@ -243,17 +251,22 @@ describe("futility pruning during search", () => {
     const searcher = loadedSearcher();
     const store = vi.spyOn(transposition, "transpositionBound");
     const limits = { maxDepth: 4, maxNodes: 4_096 };
-    for (const weights of [
-      NORMAL_WEIGHTS,
-      DEFAULT_WEIGHTS,
-      LEARNED_PRO_WEIGHTS,
-      normalizeEvalWeights({ ...NORMAL_WEIGHTS }),
-      normalizeEvalWeights({ ...LEARNED_PRO_WEIGHTS }),
-      NORMAL_WEIGHTS,
-    ]) {
+    const custom = normalizeEvalWeights({ ...NORMAL_WEIGHTS });
+    for (const [weights, enabled] of [
+      [NORMAL_WEIGHTS, true],
+      [NORMAL_WEIGHTS, false],
+      [DEFAULT_WEIGHTS, true],
+      [DEFAULT_WEIGHTS, false],
+      [custom, true],
+      [custom, false],
+      [NORMAL_WEIGHTS, true],
+    ] as const) {
       store.mockClear();
-      searcher.search(limits, () => false, weights);
-      const enabled = weights === NORMAL_WEIGHTS;
+      searcher.search(
+        { ...limits, tuning: { ...DEFAULT_TUNING, cacheFutilityUpper: enabled } },
+        () => false,
+        weights,
+      );
       expect(store).toHaveBeenCalled();
       expect(store.mock.calls.every((args) => args[5] === enabled)).toBe(true);
       expect(
@@ -268,14 +281,15 @@ describe("futility pruning during search", () => {
     const searcher = loadedSearcher();
     const store = vi.spyOn(TranspositionTable.prototype, "store");
     const lookup = vi.spyOn(TranspositionTable.prototype, "lookup");
+    const tuning = { ...DEFAULT_TUNING, cacheFutilityUpper: true };
     const first = searcher.search(
-      { maxDepth: 1, maxNodes: 4096 },
+      { maxDepth: 1, maxNodes: 4096, tuning },
       () => false,
       NORMAL_WEIGHTS,
     );
     const run = (remaining: number) =>
       searcher.search(
-        { maxDepth: 2, maxNodes: first.nodes + remaining },
+        { maxDepth: 2, maxNodes: first.nodes + remaining, tuning },
         () => false,
         NORMAL_WEIGHTS,
       );

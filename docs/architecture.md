@@ -102,6 +102,12 @@ The public profiles are fixed:
 | Normal     |            150 ms |                  184,000 |                35% | None             |
 | Pro        |            650 ms |                2,000,000 |                25% | Frozen mon PST   |
 
+Each profile explicitly selects a planner tier, evaluation model, futility
+bound policy and whether to retain a verified challenger on interruption.
+The node limit controls available work and table allocation. Changing the
+limit leaves the planner tier intact. Evaluation caches distinguish the
+model as well as the weights, threat tuning and static layout.
+
 All stages share one work counter and a cooperative deadline. Runtime, JIT,
 cache and garbage-collection timing can change a live selection. If no supported
 move is available, allocation fails or the selected move cannot be applied,
@@ -577,8 +583,9 @@ pushes retain reduction and pruning exemptions. Evaluation models score shape,
 mana delivery, one- and two-point drainer trips, attack exposure, and relative
 scoring tempo. Selective subtree transpositions carry move ordering only when
 their score-bound direction is not known. Pro adds a frozen two-endpoint mon
-piece-square residual behind its own weight identity; Fast, Normal, and
-equal-valued custom weights never allocate or run it. Transposition scores use
+piece-square residual through the `learned-pro` model setting. Fast and Pro
+share the same base weights. The base model never loads the learned table.
+Transposition scores use
 doubled fixed-point Int32 units so the residual's half-point values retain exact
 bounds.
 

@@ -80,31 +80,31 @@ describe("complete-turn planning", () => {
     const root = manaOnly();
     const before = fastPositionSnapshot(root);
     const turns = new TurnSearch();
-    const result = turns.select(root, 3, 39_936, work);
+    const result = turns.select(root, 3, "fast", work);
     expect(moveTo(result?.move ?? 0)).toBe(SECOND);
     expect(result?.score).toBe(360);
     expect(result?.depth).toBe(1);
     expect(fastPositionSnapshot(root)).toEqual(before);
-    expect(turns.select(root, 3, 39_936, work)).toEqual(result);
+    expect(turns.select(root, 3, "fast", work)).toEqual(result);
   });
 
   it("rejects a line with a winning reply and cannot certify a future win", () => {
     const turns = new TurnSearch();
     const root = manaOnly();
-    const favorable = turns.select(root, 3, 39_936, {
+    const favorable = turns.select(root, 3, "fast", {
       ...work,
       canWin: (position) => position.active === 0,
     });
     expect(moveTo(favorable?.move ?? 0)).toBe(FIRST);
     expect(favorable?.score).toBeLessThanOrEqual(MAX_NONTERMINAL_SCORE);
 
-    const defended = turns.select(root, 3, 39_936, {
+    const defended = turns.select(root, 3, "fast", {
       ...work,
       canWin: (position) => position.active === 0 || position.cells[FIRST] !== 0,
     });
     expect(moveTo(defended?.move ?? 0)).toBe(SECOND);
     expect(
-      turns.select(root, 3, 39_936, { ...work, canWin: () => true }),
+      turns.select(root, 3, "fast", { ...work, canWin: () => true }),
     ).toBeUndefined();
   });
 
@@ -126,7 +126,7 @@ describe("complete-turn planning", () => {
     const last = square(9, 9);
     for (const onlyLastSurvives of [false, true]) {
       let checked = 0;
-      const result = turns.select(root, 3, 39_936, {
+      const result = turns.select(root, 3, "fast", {
         ...work,
         evaluate: () => 0,
         canWin: (position) => {
@@ -156,7 +156,7 @@ describe("complete-turn planning", () => {
     expect(tryLoadPosition(root, game, 40)).toBe(true);
     const before = fastPositionSnapshot(root);
     let checked: number[] | undefined;
-    new TurnSearch().select(root, 40, 39_936, {
+    new TurnSearch().select(root, 40, "fast", {
       spend: () => !checked,
       evaluate: () => 0,
       canWin: (position) => {
@@ -182,7 +182,7 @@ describe("complete-turn planning", () => {
     const before = fastPositionSnapshot(root);
     const turns = new TurnSearch();
     for (const defense of [square(5, 3), square(3, 3)]) {
-      const result = turns.select(root, 3, 39_936, {
+      const result = turns.select(root, 3, "fast", {
         ...work,
         evaluate: () => 0,
         canWin: (position, _depth, reply) => {
@@ -219,7 +219,7 @@ describe("complete-turn planning", () => {
     const turns = new TurnSearch();
     for (let attempt = 0; attempt < 2; attempt++) {
       let searches = 0;
-      const choice = turns.select(root, 40, 39_936, {
+      const choice = turns.select(root, 40, "fast", {
         spend: () => true,
         evaluate: (position) => (position.cells[pool] ? 2_000 : 0),
         canWin: (position, _depth, reply) => {
@@ -239,7 +239,7 @@ describe("complete-turn planning", () => {
   it("prefers completed comparisons and replaces only a refuted fallback", () => {
     const root = manaOnly();
     const turns = new TurnSearch();
-    const fallback = turns.select(root, 3, 39_936, {
+    const fallback = turns.select(root, 3, "fast", {
       ...work,
       canWin: (position) => position.active === 0,
     })?.move;
@@ -249,7 +249,7 @@ describe("complete-turn planning", () => {
     function interruptAfter(completed: number, tacticalMove: number) {
       let candidates = 0;
       let expired = false;
-      return turns.select(root, 3, 39_936, {
+      return turns.select(root, 3, "fast", {
         ...work,
         fallback: tacticalMove,
         spend: () => !expired,
@@ -275,7 +275,7 @@ describe("complete-turn planning", () => {
     const turns = new TurnSearch();
     for (const limit of [0, 1, 2]) {
       let plans = 0;
-      const result = turns.select(root, 3, 39_936, {
+      const result = turns.select(root, 3, "fast", {
         ...work,
         spend: () => plans <= limit,
         canWin: (position) => {
@@ -384,10 +384,10 @@ describe("complete-turn planning", () => {
 
   it("reserves the terminal band for an applied win before handoff", () => {
     const turns = new TurnSearch();
-    const result = turns.select(manaOnly(true), 3, 39_936, work);
+    const result = turns.select(manaOnly(true), 3, "fast", work);
     expect(result?.score).toBe(WIN_VALUE);
     expect(moveTo(result?.move ?? 0)).toBe(square(0, 0));
-    turns.select(manaOnly(), 3, 39_936, work);
+    turns.select(manaOnly(), 3, "fast", work);
     expect(result?.score).toBe(WIN_VALUE);
   });
 

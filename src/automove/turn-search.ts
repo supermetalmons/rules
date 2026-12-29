@@ -32,7 +32,11 @@ import {
 } from "./board.js";
 import { WIN_VALUE, defensePriority, estimatedAttackSteps } from "./evaluation.js";
 import { generateMoves, MAX_MOVES } from "./moves.js";
-import { MAX_NONTERMINAL_SCORE as SCORE_LIMIT, MAX_PLY } from "./search-tuning.js";
+import {
+  MAX_NONTERMINAL_SCORE as SCORE_LIMIT,
+  MAX_PLY,
+  type PlannerTier,
+} from "./search-tuning.js";
 import {
   applyFastMove,
   awakeAngelGuards,
@@ -247,8 +251,6 @@ const SETUP = {
   pro: { width: 198, plans: 98, replyWidth: 58, replies: 2, followWidth: 27 },
 };
 
-export const isFastSearch = (nodes: number) => nodes < 100_000;
-
 export function canPlanTurns(depth: number, nodes: number): boolean {
   const turn = MONS_MOVES_PER_TURN + MANA_MOVES_PER_TURN + ACTIONS_PER_TURN;
   return depth >= 3 * turn && nodes >= 32_768;
@@ -319,7 +321,7 @@ export class TurnSearch {
     return work.canWin(position, depth, true);
   }
 
-  select(root: FastPosition, depth: number, nodes: number, work: Work) {
+  select(root: FastPosition, depth: number, mode: PlannerTier, work: Work) {
     this.unsupported = false;
     this.#replyEnd = 0;
     const { whiteScore, blackScore, monLocations, cells, active } = root;
@@ -341,7 +343,6 @@ export class TurnSearch {
       !root.actionsUsed && Math.max(whiteScore, blackScore) < TARGET_SCORE - 1;
     this.#valueSetup =
       (opening || ready) && !urgent && (!recovering || root.monsMoves >= 2);
-    const mode = isFastSearch(nodes) ? "fast" : nodes < 500_000 ? "normal" : "pro";
     const prepare = this.#valueSetup && !root.firstTurn && bothDrainersPresent(root);
     const profiles = prepare ? SETUP : STANDARD;
     const { width, plans, replyWidth, replies, followWidth } = profiles[mode];

@@ -14,7 +14,6 @@ import { WIN_VALUE, evaluateWithTables } from "./evaluation.js";
 import {
   DEFAULT_EVAL_TABLES,
   DEFAULT_WEIGHTS,
-  NORMAL_WEIGHTS,
   memoizedEvalTables,
   memoizedNormalizedEvalWeights,
   type EvalTables,
@@ -27,7 +26,7 @@ import {
   generateMoves,
 } from "./moves.js";
 import { shouldKeepPool, generatePoolFinishes } from "./pool-finishes.js";
-import { TurnSearch, canPlanTurns, isFastSearch } from "./turn-search.js";
+import { TurnSearch, canPlanTurns } from "./turn-search.js";
 import {
   FastPosition,
   FAST_MOVE_UNREPRESENTABLE,
@@ -43,7 +42,7 @@ import {
   MAX_NONTERMINAL_SCORE,
   MAX_PLY,
   memoizedSearchLimits,
-  type NormalizedSearchTuning,
+  type SearchTuning,
   type SearchLimits,
 } from "./search-tuning.js";
 import { MoveCache } from "./move-cache.js";
@@ -105,13 +104,11 @@ export class FastSearcher {
   readonly #moveAtPly = new Int32Array(MAX_PLY + 1);
   readonly #evalCache = new Int32Array(EVAL_CACHE_ENTRIES * 4);
   #evalEpoch = 0;
-  #evalCacheWeights: EvalWeights | undefined;
+  #evalCacheTables: EvalTables | undefined;
   #evalCacheThreat = 0;
   #evalCacheSquares: ArrayLike<number> | undefined;
   #tables: EvalTables = DEFAULT_EVAL_TABLES;
-  #cacheFutilityUpper = false;
-  #tuning: NormalizedSearchTuning = DEFAULT_TUNING;
-  #windowThreat = 0;
+  #tuning: SearchTuning = DEFAULT_TUNING;
   #nodes = 0;
   #nodeLimit = 0;
   #stop: StopReason | undefined;
@@ -137,17 +134,15 @@ export class FastSearcher {
       return { move: 0, score: 0, depth: 0, nodes: 0, supported: true };
     }
 
-    this.#tables = memoizedEvalTables(normalizedWeights);
-    this.#cacheFutilityUpper = normalizedWeights === NORMAL_WEIGHTS;
+    this.#tables = memoizedEvalTables(normalizedWeights, tuning.model);
     this.#tuning = tuning;
-    this.#windowThreat = tuning.winsNextTurnThreat;
-    // The position key excludes the weights, threat tuning and static layout.
+    // The position key excludes the model, weights, threat tuning and static layout.
     const changed =
-      normalizedWeights !== this.#evalCacheWeights ||
-      this.#windowThreat !== this.#evalCacheThreat;
+      this.#tables !== this.#evalCacheTables ||
+      this.#tuning.winsNextTurnThreat !== this.#evalCacheThreat;
     if (changed || !sameSquares(this.#evalCacheSquares, this.root.squares)) {
-      this.#evalCacheWeights = normalizedWeights;
-      this.#evalCacheThreat = this.#windowThreat;
+      this.#evalCacheTables = this.#tables;
+      this.#evalCacheThreat = this.#tuning.winsNextTurnThreat;
       this.#evalCacheSquares = this.root.squares;
       if (this.#evalEpoch >= EVAL_CACHE_EPOCH_LIMIT) {
         this.#evalEpoch = 0;
@@ -238,7 +233,7 @@ export class FastSearcher {
         }
         if (
           completedDepth === 0 ||
-          (this.#tables.learnedPro !== undefined &&
+          (tuning.retainVerifiedChallenger &&
             outcome.verifiedChallenger &&
             !this.#isStopped("unsupported"))
         ) {
@@ -249,7 +244,7 @@ export class FastSearcher {
         this.#nodeLimit = maxNodes;
         this.#stop = undefined;
         this.#replyPool = 0;
-        const plan = this.#turns.select(this.root, maxDepth, maxNodes, {
+        const plan = this.#turns.select(this.root, maxDepth, tuning.planner, {
           fallback: bestMove,
           spend: () => this.#beginWorkUnit(),
           evaluate: (position, lo, hi) => this.#evaluateStatic(position, lo, hi),
@@ -275,9 +270,7 @@ export class FastSearcher {
       );
     } finally {
       this.#tables = DEFAULT_EVAL_TABLES;
-      this.#cacheFutilityUpper = false;
       this.#tuning = DEFAULT_TUNING;
-      this.#windowThreat = 0;
       this.#checkTimeout = NO_TIMEOUT;
     }
   }
@@ -426,7 +419,9 @@ export class FastSearcher {
     let hint = 0;
     if (slot !== undefined) {
       previous = table.boundAt(slot);
-      if (canReuseBound(previous, depth, alpha, beta, this.#cacheFutilityUpper)) {
+      if (
+        canReuseBound(previous, depth, alpha, beta, this.#tuning.cacheFutilityUpper)
+      ) {
         if (isFutilityBound(previous)) this.#selectiveEpoch += 1;
         return boundScore(previous);
       }
@@ -563,7 +558,7 @@ export class FastSearcher {
 
     if (previous === undefined || depth >= boundDepth(previous)) {
       const selective = this.#selectiveEpoch !== selectiveEpoch;
-      const cacheUpper = this.#cacheFutilityUpper;
+      const cacheUpper = this.#tuning.cacheFutilityUpper;
       const bound = transpositionBound(
         depth,
         bestScore,
@@ -631,9 +626,8 @@ export class FastSearcher {
     const lastStep =
       this.root.monsMoves === MONS_MOVES_PER_TURN && this.root.actionsUsed > 0;
     const canBorrow = (active ? blackScore : whiteScore) + 3 >= TARGET_SCORE;
-    const fastPotions = isFastSearch(this.#nodeLimit) ? i32(potions, active) : 0;
-    const retryBudget =
-      lastStep && fastPotions ? Math.min(budget, 128 * fastPotions) : budget;
+    const retryCap = this.#tuning.replyRetryPerPotion * i32(potions, active);
+    const retryBudget = lastStep && retryCap ? Math.min(budget, retryCap) : budget;
     const extra = Math.max(budget - leastWork, canBorrow ? retryBudget : 0);
     const end = reply ? Math.min(limit, this.#nodes + extra) : limit;
     if (this.#nodes >= end) return 0;
@@ -761,7 +755,7 @@ export class FastSearcher {
       value = evaluateWithTables(
         position,
         this.#tables,
-        this.#windowThreat,
+        this.#tuning.winsNextTurnThreat,
         this.#manaCache,
       );
       if (value > MAX_NONTERMINAL_SCORE) value = MAX_NONTERMINAL_SCORE;
