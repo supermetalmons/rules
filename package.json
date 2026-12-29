@@ -1,6 +1,6 @@
 {
   "name": "mons-rules",
-  "version": "0.4.14",
+  "version": "0.4.15",
   "description": "TypeScript rules engine for Super Metal Mons",
   "type": "module",
   "license": "CC0-1.0",
