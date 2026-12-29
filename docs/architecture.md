@@ -90,7 +90,8 @@ Automove is one flat packed-search implementation:
 | `moves`, `move-cache`, `ordering`                     | Complete-move generation, per-search move lists and deterministic ordering       |
 | `evaluation-weights`, `mana-evaluation`, `evaluation` | Validated weights, reusable mana features, attack data, and position scoring     |
 | `search-tuning`, `transposition`, `search`            | Search limits, bounded caches, iterative deepening, and selective PVS/negamax    |
-| `pool-routes`, `pool-finishes`, `turn-search`         | Routes to individual pools, complete turns, replies, and follow-ups              |
+| `pool-routes`, `pool-finishes`                        | Individual pool routes, targets and move priorities                              |
+| `setup-evaluation`, `turn-search`                     | Positional setup, complete turns, replies and follow-ups                         |
 | `selector`                                            | Public preference profiles, deadlines, and optional searcher reuse               |
 | `suggestion`                                          | Source-pure application checks and deterministic legal fallback                  |
 
@@ -436,6 +437,11 @@ near home and near a pool. An opponent blocking the pool reduces that
 value within two squares. For an unfinished turn, Fast gives this
 evaluation 45% of the weight and Pro gives it 35%. Normal uses it at
 handoff only.
+
+The setup evaluator scans loose mana once for both colors. Two tables
+hold the signed development and mana progress values by square. The
+evaluator checks pool access and Drainer cooldowns on the current board
+before returning the lead from the active player's perspective.
 
 The setup search also compares supplies. The bonuses depend on whether
 the planner is still building the turn or evaluating the handoff.

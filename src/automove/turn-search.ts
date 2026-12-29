@@ -4,33 +4,30 @@ import {
   MONS_MOVES_PER_TURN,
   TARGET_SCORE,
 } from "../engine/board/config.js";
-import { BOARD_CENTER_INDEX, BOARD_SIZE } from "../engine/board/geometry.js";
 import { allocateWorkspace } from "./allocation.js";
 import {
-  CONS_BOMB,
-  CONS_BOTH,
-  COLOR_COUNT,
-  KIND_ANGEL,
-  KIND_DEMON,
   KIND_DRAINER,
   KIND_SPIRIT,
   MANA_SUPER,
-  NEAREST_POOL,
   POOL_DISTANCE,
-  SUPERMANA_BASE_INDEX,
   at,
   cellConsumable,
   cellCooldown,
   cellMana,
-  cellMonColor,
   chebyshev,
   i32,
-  makeConsumableCell,
   monId,
   u16,
   u8,
 } from "./board.js";
-import { WIN_VALUE, defensePriority, estimatedAttackSteps } from "./evaluation.js";
+import { WIN_VALUE, defensePriority } from "./evaluation.js";
+import {
+  angelCentrality,
+  attackSetup,
+  bothDrainersPresent,
+  resourceLead,
+  setupLead,
+} from "./setup-evaluation.js";
 import { generateMoves, MAX_MOVES } from "./moves.js";
 import {
   MAX_NONTERMINAL_SCORE as SCORE_LIMIT,
@@ -42,13 +39,11 @@ import {
   awakeAngelGuards,
   FAST_MOVE_UNREPRESENTABLE,
   FastPosition,
-  manaMoveAllowed,
   MOVE_MANA,
   MOVE_MON,
   moveFrom,
   moveTo,
   moveType,
-  pickupDistance,
 } from "./state.js";
 import { scalarIndex, stateKeyHi, stateKeyLo } from "./transposition.js";
 
@@ -58,105 +53,6 @@ type Work = {
   evaluate(position: FastPosition, lo: number, hi: number): number;
   canWin(position: FastPosition, depth: number, reply?: boolean): boolean;
 };
-
-function angelCentrality(position: FastPosition, color: number): number {
-  const angel = i32(position.monLocations, monId(KIND_ANGEL, color));
-  if (angel < 0 || cellCooldown(u16(position.cells, angel)) !== 0) return 0;
-  return BOARD_CENTER_INDEX - chebyshev(angel, SUPERMANA_BASE_INDEX);
-}
-
-function resourceLead(p: FastPosition, items: boolean, handoff: boolean) {
-  const { active, cells, potions, monLocations } = p;
-  const potion = handoff ? 7_800 : 8_300;
-  let lead = potion * (i32(potions, active) - i32(potions, active ^ 1));
-  if (!items) return lead;
-  const bomb = handoff ? 5_250 : 4_100;
-  for (let id = 0; id < monLocations.length; id++) {
-    if (cellConsumable(u16(cells, i32(monLocations, id))) === CONS_BOMB)
-      lead += (id & 1) === active ? bomb : -bomb;
-  }
-  const token = makeConsumableCell(CONS_BOTH);
-  const step = handoff ? 900 : 1_300;
-  for (let i = cells.indexOf(token); i >= 0; i = cells.indexOf(token, i + 1))
-    lead += step * (pickupDistance(p, active ^ 1, i) - pickupDistance(p, active, i));
-  return lead;
-}
-
-const MANA_PROGRESS = [0, 3_350, 1_400, 1_200, 320, -180];
-const DEVELOPMENT = [400, 0, 980, 806, 380];
-
-const homeRank = (index: number) => Math.trunc(index / BOARD_SIZE) - BOARD_CENTER_INDEX;
-
-function bothDrainersPresent({ monLocations }: FastPosition): boolean {
-  const white = monId(KIND_DRAINER, 0);
-  const black = monId(KIND_DRAINER, 1);
-  return i32(monLocations, white) >= 0 && i32(monLocations, black) >= 0;
-}
-
-function setupValue(p: FastPosition, color: number): number {
-  const drainer = i32(p.monLocations, monId(KIND_DRAINER, color));
-  const cell = u16(p.cells, drainer);
-  const mana = cellMana(cell);
-  const home = color === 0 ? 1 : -1;
-  let value = (color === 0 ? p.whiteScore : p.blackScore) * 7_700;
-  let own = 12;
-  let other = 12;
-  for (let i = 0; i < p.manaCount; i++) {
-    const index = i32(p.manaIndices, i);
-    const distance = u8(POOL_DISTANCE, index);
-    const trip = chebyshev(drainer, index) + distance;
-    if (cellMana(u16(p.cells, index)) !== color + 1) {
-      other = Math.min(other, trip);
-      continue;
-    }
-    own = Math.min(own, trip);
-    value += i32(MANA_PROGRESS, distance) + 760 * home * homeRank(index);
-    const pool = u8(NEAREST_POOL, index);
-    const blocked = distance <= 2 && !manaMoveAllowed(p, pool);
-    if (blocked && cellMonColor(u16(p.cells, pool)) !== color) value -= 2_800;
-  }
-  if (cellCooldown(cell) <= 1 && !cellConsumable(cell))
-    value += (12 - own) * 360 + (12 - other) * 1_200;
-  if (mana) value += mana === color + 1 ? 2_800 : 4_280;
-  for (let id = color; id < p.monLocations.length; id += COLOR_COUNT) {
-    const index = i32(p.monLocations, id);
-    if (index < 0) continue;
-    const kind = Math.trunc(id / COLOR_COUNT);
-    const distance = chebyshev(index, SUPERMANA_BASE_INDEX);
-    value += i32(DEVELOPMENT, kind) * (BOARD_CENTER_INDEX - distance);
-    if (kind === KIND_DEMON) value -= 200 * home * homeRank(index);
-  }
-  return value;
-}
-
-const ATTACK_TARGETS = [KIND_ANGEL, KIND_SPIRIT, KIND_DRAINER];
-
-function attackSetup(position: FastPosition): number {
-  const { active, monLocations, cells, actionsUsed, potions } = position;
-  const enemy = active ^ 1;
-  const remaining = MONS_MOVES_PER_TURN - position.monsMoves;
-  let best = 0;
-  let guardSteps = Infinity;
-  for (const kind of ATTACK_TARGETS) {
-    const at = i32(monLocations, monId(kind, enemy));
-    if (at < 0 || cellCooldown(u16(cells, at))) continue;
-    const guarded = awakeAngelGuards(position, enemy, at);
-    const loaded = kind === KIND_DRAINER && cellMana(u16(cells, at));
-    const chain = guarded && loaded && i32(potions, active) > actionsUsed;
-    let steps = estimatedAttackSteps(position, at, enemy, guarded, true);
-    if (kind === KIND_ANGEL) guardSteps = steps;
-    if (chain && guardSteps < steps) {
-      const exposed = estimatedAttackSteps(position, at, enemy, false, true);
-      steps = Math.min(steps, Math.max(exposed, guardSteps));
-    }
-    if (steps > remaining) continue;
-    let priority = 3;
-    if (kind === KIND_ANGEL) priority = angelCentrality(position, enemy);
-    if (kind === KIND_DRAINER) priority = loaded ? 10 : 5;
-    best = Math.max(best, priority * (MONS_MOVES_PER_TURN + 1 - steps));
-  }
-  return 160 * best + (actionsUsed ? 0 : 2_000);
-}
 
 function nearestManaFirst(a: number, b: number): number {
   return u8(POOL_DISTANCE, moveFrom(a)) - u8(POOL_DISTANCE, moveFrom(b));
@@ -564,8 +460,7 @@ export class TurnSearch {
           let weight = 1_900 - 400 * Math.max(child.whiteScore, child.blackScore);
           let estimate = work.evaluate(child, lo, hi);
           if (strategic) {
-            const lead = setupValue(child, active) - setupValue(child, active ^ 1);
-            const plan = Math.round(estimate * 0.44) + lead;
+            const plan = Math.round(estimate * 0.44) + setupLead(child);
             estimate = Math.round(estimate + (plan - estimate) * share);
             weight *= sameTurn ? 1 - 0.8 * share : 0.2;
           }
