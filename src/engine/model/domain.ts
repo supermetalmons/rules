@@ -519,21 +519,6 @@ export function itemConsumable(item: Item): Consumable | undefined {
   }
 }
 
-function inputKey(input: Input): string {
-  switch (input.kind) {
-    case "takeback":
-      return "t";
-    case "location":
-      return `l:${input.location.i}:${input.location.j}`;
-    case "modifier":
-      return `m:${input.modifier}`;
-  }
-}
-
-export function inputChainKey(inputs: readonly Input[]): string {
-  return inputs.map(inputKey).join(";");
-}
-
 export function inputEquals(left: Input, right: Input): boolean {
   switch (left.kind) {
     case "takeback":

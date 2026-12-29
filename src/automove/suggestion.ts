@@ -1,11 +1,7 @@
-import { BOARD_CELLS, locationIndex, type Location } from "../engine/board/geometry.js";
+import { locationIndex, type Location } from "../engine/board/geometry.js";
+import { inputRank } from "../engine/game/input-support.js";
 import type { MonsGame } from "../engine/game/mons-game.js";
-import {
-  MAX_INPUTS_PER_MOVE,
-  MODIFIER_RANK,
-  type Event,
-  type Input,
-} from "../engine/model/domain.js";
+import { MAX_INPUTS_PER_MOVE, type Event, type Input } from "../engine/model/domain.js";
 import {
   canPlayerMoveMana,
   shouldSuggestRegularManaStarts,
@@ -20,12 +16,6 @@ type Suggestion = {
   readonly inputs: readonly Input[];
   readonly events: readonly Event[];
 };
-
-function inputRank(input: Input): number {
-  if (input.kind === "takeback") return -1;
-  if (input.kind === "location") return locationIndex(input.location);
-  return BOARD_CELLS + MODIFIER_RANK[input.modifier];
-}
 
 export function deterministicLegalFallback(game: MonsGame): Suggestion | undefined {
   const simulation = game.fork();
@@ -57,7 +47,7 @@ export function deterministicLegalFallback(game: MonsGame): Suggestion | undefin
   if (!canPlayerMoveMana(simulation)) return tryStarts(mons);
   const mana = board.allFreeRegularManaLocations(activeColor);
   // Start hints determine priority only. A suggested Spirit target can have no landing.
-  if (shouldSuggestRegularManaStarts(simulation, true, true))
+  if (shouldSuggestRegularManaStarts(simulation, mons.length > 0, "automove"))
     return tryStarts([...mons, ...mana]);
   return tryStarts(mons) ?? tryStarts(mana);
 }

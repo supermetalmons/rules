@@ -5,6 +5,7 @@ import { GameVariant } from "../../src/engine/board/config.js";
 import {
   Color,
   Consumable,
+  MAX_INPUTS_PER_MOVE,
   Modifier,
   MonKind,
   NextInputKind,
@@ -29,10 +30,16 @@ import {
 import { MonsGame } from "../../src/engine/game/mons-game.js";
 import {
   BOARD_CELLS,
+  fromLocationIndex,
   location,
   locationIndex,
   type Location,
 } from "../../src/engine/board/geometry.js";
+import {
+  inputRank,
+  inputChainKey,
+  INPUT_COUNT,
+} from "../../src/engine/game/input-support.js";
 import { RulesQueryCache } from "../../src/engine/game/query-cache.js";
 import type { SecondStage } from "../../src/engine/game/event-compilation.js";
 import * as optionsModule from "../../src/engine/game/input-options.js";
@@ -460,6 +467,27 @@ describe("MonsGame staged-input caches", () => {
 });
 
 describe("input value equality", () => {
+  it("assigns distinct ranks to every input and keeps complete prefix keys exact", () => {
+    const inputs: Input[] = [
+      { kind: "takeback" },
+      ...Array.from({ length: BOARD_CELLS }, (_, i) => ({
+        kind: "location" as const,
+        location: fromLocationIndex(i),
+      })),
+      ...Object.values(Modifier).map((modifier) => ({
+        kind: "modifier" as const,
+        modifier,
+      })),
+    ];
+    expect(inputs.map(inputRank).sort((a, b) => a - b)).toEqual(
+      Array.from({ length: INPUT_COUNT }, (_, i) => i),
+    );
+    const largest: Input = { kind: "modifier", modifier: Modifier.SelectBomb };
+    const prefix = Array.from({ length: MAX_INPUTS_PER_MOVE }, () => largest);
+    expect(Number.isSafeInteger(inputChainKey(prefix))).toBe(true);
+    expect(inputChainKey(prefix.slice(1))).toBeLessThan(inputChainKey(prefix));
+  });
+
   it("compares discriminants and payload values directly", () => {
     expect(inputEquals({ kind: "takeback" }, { kind: "takeback" })).toBe(true);
     expect(

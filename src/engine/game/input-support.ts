@@ -1,10 +1,36 @@
 import {
+  MODIFIER_RANK,
   type Input,
   type Item,
   type NextInput,
   type NextInputKind,
 } from "../model/domain.js";
-import { locationDistance, locationEquals, type Location } from "../board/geometry.js";
+import {
+  BOARD_CELLS,
+  locationDistance,
+  locationEquals,
+  locationIndex,
+  type Location,
+} from "../board/geometry.js";
+
+export const INPUT_COUNT = 1 + BOARD_CELLS + Object.keys(MODIFIER_RANK).length;
+
+export function inputRank(input: Input): number {
+  switch (input.kind) {
+    case "takeback":
+      return 0;
+    case "location":
+      return 1 + locationIndex(input.location);
+    case "modifier":
+      return 1 + BOARD_CELLS + MODIFIER_RANK[input.modifier];
+  }
+}
+
+export function inputChainKey(inputs: readonly Input[]): number {
+  let key = 1;
+  for (const input of inputs) key = key * INPUT_COUNT + inputRank(input);
+  return key;
+}
 
 export function nextInput(
   input: Input,

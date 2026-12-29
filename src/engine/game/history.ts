@@ -18,7 +18,6 @@ export type HistoryReplacement = {
   readonly takebackFens?: readonly string[];
   readonly trackingEntries?: readonly VerboseTrackingEntity[];
   readonly movesVerified?: boolean;
-  readonly verboseTrackingEnabled?: boolean;
 };
 
 type Cursor<T> = {
@@ -51,7 +50,7 @@ export class GameHistory {
   #takebacks: Cursor<string> | undefined;
   #tracking: Cursor<VerboseTrackingEntity> | undefined;
   #movesVerified = true;
-  #verboseTrackingEnabled: boolean;
+  readonly #verboseTrackingEnabled: boolean;
   #takebackTrackingEnabled = true;
 
   public constructor(verboseTrackingEnabled = false) {
@@ -113,10 +112,6 @@ export class GameHistory {
     }
     if (replacement.movesVerified !== undefined)
       this.#movesVerified = replacement.movesVerified;
-    if (replacement.verboseTrackingEnabled !== undefined) {
-      this.#verboseTrackingEnabled = replacement.verboseTrackingEnabled;
-      if (!this.#verboseTrackingEnabled) this.#tracking = undefined;
-    }
   }
 
   public canTakeback(activeColor: Color, requestedColor: Color): boolean {
@@ -143,7 +138,7 @@ export class GameHistory {
     return history;
   }
 
-  public previousTracked() {
+  public previousTracked(): { fen: string; history: GameHistory } | undefined {
     const previous = this.#tracking?.previous;
     if (!previous) return undefined;
     const history = new GameHistory(true);

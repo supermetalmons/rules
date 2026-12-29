@@ -33,7 +33,7 @@ game -> rules -> board -> model
   \----> board ------------/
 ```
 
-- `model` owns domain values, copying, equality, and stable keys.
+- `model` owns domain values, copying and equality.
 - `board` owns geometry, variant configuration, and storage.
 - `rules` owns legality, counters, and event application.
 - `codec` translates between canonical serialized and in-memory values.
@@ -49,7 +49,9 @@ entry has a budget of 144 KiB.
 ## Rules and previews
 
 The game owns one input resolver with a cache scoped to the current board
-and counters. Each validated prefix identifies its next stage. A stage
+and counters. Each validated prefix identifies its next stage. Locations and
+modifiers have distinct integer ranks, shared with fallback ordering. The
+completion cache includes a leading digit to distinguish prefix lengths. A stage
 either rejects the input, requests another choice with any events already
 compiled, or completes the move. Only a Demon stepping onto a fixed Bomb
 or Potion can explicitly ignore its step and keep the attack. Attack

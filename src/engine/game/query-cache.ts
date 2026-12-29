@@ -25,14 +25,19 @@ function copyStage(stage: ThirdStage): ThirdStage {
   }
 }
 
-function setBounded<K, T>(cache: Map<K, T>, key: K, value: T, capacity: number): void {
+function setBounded<T>(
+  cache: Map<number, T>,
+  key: number,
+  value: T,
+  capacity: number,
+): void {
   if (cache.size >= capacity && !cache.has(key)) cache.clear();
   cache.set(key, value);
 }
 
 export class RulesQueryCache {
   #start: Output | undefined;
-  #completionViability: Map<string, boolean> | undefined;
+  #completionViability: Map<number, boolean> | undefined;
   #secondInputOptions: Map<number, readonly NextInput[]> | undefined;
   #secondStage: Map<number, SecondStage> | undefined;
   #thirdStage: Map<number, ThirdStage> | undefined;
@@ -53,12 +58,17 @@ export class RulesQueryCache {
     this.#start = copyOutput(output);
   }
 
-  public getCompletionViability(key: string): boolean | undefined {
+  public getCompletionViability(key: number): boolean | undefined {
     return this.#completionViability?.get(key);
   }
 
-  public setCompletionViability(key: string, applicable: boolean): void {
-    setBounded((this.#completionViability ??= new Map()), key, applicable, 16_384);
+  public setCompletionViability(key: number, applicable: boolean): void {
+    setBounded(
+      (this.#completionViability ??= new Map<number, boolean>()),
+      key,
+      applicable,
+      16_384,
+    );
   }
 
   public getSecondInputOptions(key: number): NextInput[] | undefined {
@@ -66,7 +76,10 @@ export class RulesQueryCache {
   }
 
   public setSecondInputOptions(key: number, options: readonly NextInput[]): void {
-    (this.#secondInputOptions ??= new Map()).set(key, options.map(copyNextInput));
+    (this.#secondInputOptions ??= new Map<number, readonly NextInput[]>()).set(
+      key,
+      options.map(copyNextInput),
+    );
   }
 
   public lookupSecondStage(key: number): SecondStage | undefined {
@@ -75,7 +88,12 @@ export class RulesQueryCache {
   }
 
   public setSecondStage(key: number, result: SecondStage): void {
-    setBounded((this.#secondStage ??= new Map()), key, copyStage(result), 8_192);
+    setBounded(
+      (this.#secondStage ??= new Map<number, SecondStage>()),
+      key,
+      copyStage(result),
+      8_192,
+    );
   }
 
   public lookupThirdStage(key: number): ThirdStage | undefined {
@@ -84,6 +102,11 @@ export class RulesQueryCache {
   }
 
   public setThirdStage(key: number, result: ThirdStage): void {
-    setBounded((this.#thirdStage ??= new Map()), key, copyStage(result), 8_192);
+    setBounded(
+      (this.#thirdStage ??= new Map<number, ThirdStage>()),
+      key,
+      copyStage(result),
+      8_192,
+    );
   }
 }

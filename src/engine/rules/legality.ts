@@ -135,7 +135,7 @@ export function shouldSuggestRegularManaStartsFromScalars(
 export function shouldSuggestRegularManaStarts(
   state: RulesState,
   hasSuggestedMonStart: boolean,
-  includeManaStartsWithPotionAction: boolean,
+  audience: "preview" | "automove",
 ): boolean {
   return shouldSuggestRegularManaStartsFromScalars(
     isFirstTurnState(state),
@@ -144,7 +144,7 @@ export function shouldSuggestRegularManaStarts(
     state.actionsUsedCount,
     currentPlayerPotions(state),
     hasSuggestedMonStart,
-    includeManaStartsWithPotionAction,
+    audience === "automove",
   );
 }
 

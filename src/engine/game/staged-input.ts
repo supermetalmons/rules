@@ -1,8 +1,6 @@
 import { BOARD_CELLS, locationIndex, type Location } from "../board/geometry.js";
 import {
-  MODIFIER_RANK,
   NextInputKind,
-  inputChainKey,
   inputEquals,
   type Input,
   type NextInput,
@@ -20,7 +18,12 @@ import {
   compileThirdInput,
 } from "./event-compilation.js";
 import { generateSecondInputOptions } from "./input-options.js";
-import { firstOptionFromEachKindGroup } from "./input-support.js";
+import {
+  firstOptionFromEachKindGroup,
+  inputChainKey,
+  inputRank,
+  INPUT_COUNT,
+} from "./input-support.js";
 import { RulesQueryCache } from "./query-cache.js";
 
 export type InputIntent = "play" | "inspect" | "hint";
@@ -70,7 +73,7 @@ export class InputResolver {
       const offerMana = shouldSuggestRegularManaStarts(
         this.#state,
         locations.length > 0,
-        false,
+        "preview",
       );
       if (
         !offerMana &&
@@ -172,11 +175,7 @@ export class InputResolver {
     const choice = pair.options.find((option) => inputEquals(option.input, third));
     if (!choice || third.kind === "takeback") return { kind: "invalid-input" };
 
-    const code =
-      third.kind === "location"
-        ? locationIndex(third.location)
-        : BOARD_CELLS + MODIFIER_RANK[third.modifier];
-    const tripleKey = pairKey * (BOARD_CELLS + 2) + code;
+    const tripleKey = pairKey * INPUT_COUNT + inputRank(third);
     let triple = this.#cache.lookupThirdStage(tripleKey);
     if (!triple) {
       triple = compileThirdInput(board, choice, item, start, target);
