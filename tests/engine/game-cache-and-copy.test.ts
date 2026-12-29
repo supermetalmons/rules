@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { MutableBoard } from "../../src/engine/board/storage.js";
+import { Board, MutableBoard } from "../../src/engine/board/storage.js";
 import { GameVariant } from "../../src/engine/board/config.js";
 import {
   Color,
@@ -323,6 +323,8 @@ describe("RulesQueryCache structural copies", () => {
 });
 
 describe("MonsGame staged-input caches", () => {
+  afterEach(() => vi.restoreAllMocks());
+
   it("keeps one option from each generated second-input kind", () => {
     const { game, pair } = demonAdditionalStepGame();
     const prefix = pair.slice(0, 1);
@@ -357,7 +359,7 @@ describe("MonsGame staged-input caches", () => {
     const game = new MonsGame(false, GameVariant.Classic);
     const start = { kind: "location", location: location(10, 3) } as const;
     const nextInputs = vi.spyOn(optionsModule, "generateSecondInputOptions");
-    const angelQueries = vi.spyOn(game.board, "findAwakeAngel");
+    const angelQueries = vi.spyOn(Board.prototype, "findAwakeAngel");
 
     const options = game.processInput([start], "inspect");
     expect(options.kind).toBe("next-input-options");
@@ -370,8 +372,18 @@ describe("MonsGame staged-input caches", () => {
     expect(game.processInput([start, target], "inspect").kind).toBe("events");
     expect(generationCalls).toBeGreaterThan(0);
     expect(nextInputs).toHaveBeenCalledTimes(generationCalls);
-    nextInputs.mockRestore();
     expect(angelQueries).not.toHaveBeenCalled();
+  });
+
+  it("reuses the guard check when validating a selected Demon target", () => {
+    const { game, pair } = demonAdditionalStepGame();
+    const guard = vi.spyOn(Board.prototype, "findAwakeAngel");
+    expect(game.processInput(pair.slice(0, 1), "inspect").kind).toBe(
+      "next-input-options",
+    );
+    expect(guard).toHaveBeenCalledOnce();
+    expect(game.processInput(pair, "inspect").kind).toBe("next-input-options");
+    expect(guard).toHaveBeenCalledOnce();
   });
 
   it("returns identical values from warm and cold second- and third-stage caches", () => {

@@ -725,9 +725,20 @@ on an idle machine. Keep the reference entry beside its own `rules-core.js`.
 The check alternates builds on the same 96 recorded starts after 12 warmups
 per mode and fails if mean suggestion time increases by more than 5% in any
 mode. The default fixed clock measures full work, including searches that
-would hit a live deadline. Add `--live` to check caller latency. The report
-lists changes in selected moves separately. Keep this comparison outside
-parallel CI jobs to reduce timing noise.
+would hit a live deadline. Add `--exact` to require the same move, events
+and final FEN, or `--live` to check caller latency under real deadlines.
+The JSON Lines report lists changed moves by start index. Keep this
+comparison outside parallel CI jobs to reduce timing noise.
+
+To reproduce a comparison with 0.4.15, run these commands in a clone
+that has the historical release commits.
+
+```sh
+npm run build
+ref=$(node scripts/build-automove-references.mjs)
+node scripts/check-automove-performance.mjs --baseline "$ref/0.4.15/mons-rules.js" --exact
+node scripts/check-automove-performance.mjs --baseline "$ref/0.4.15/mons-rules.js" --live
+```
 
 Release preparation uses `npm run bump`, followed by
 `npm run publish -- --check-only`; `npm run publish` performs the validated

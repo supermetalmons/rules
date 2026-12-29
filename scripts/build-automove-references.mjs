@@ -31,6 +31,11 @@ const references = [
     bundle: "ed0e426ee94f06d238e6656238052a36de866fc5aec09b526a69dce9be4f6ad8",
     tree: "3465b5d04b56ba2d1f72051d2622b817a3ad73b14f5b37ff31941451351f5695",
   },
+  {
+    version: "0.4.15",
+    commit: "45c4d26694b1a93b0ca99999554260f3490e4285",
+    bundle: "9914a1056614ea5eedea464a956c61d21e8b816ea571fe6ddfde154cf7a94be4",
+  },
 ];
 mkdirSync(join(root, "target"), { recursive: true });
 const output = mkdtempSync(join(root, "target/automove-references-"));
