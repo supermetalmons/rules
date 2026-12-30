@@ -77,9 +77,11 @@ History verification still reconstructs the full tracking log. Takeback FENs
 and tracking entries form independent, immutable linked lists. Each history
 owns its cursors. Copies, verified histories and rewinds share earlier nodes.
 Only a snapshot for the caller materializes detached arrays. Restoring a
-previous turn validates the supplied takeback prefix separately, including
-its variant. The history test exercises an undo and replay at every eligible
-point in the recorded games and walks every tracking log back to its start.
+previous turn checks that the supplied takebacks belong to the same variant,
+turn and player and agree with the tracking log in order. A game loaded
+from FEN can retain earlier snapshots from that turn without marking its
+history verified. The history test undoes and replays every eligible move
+and rewinds the recorded games with and without saved snapshots.
 
 ## Automove
 

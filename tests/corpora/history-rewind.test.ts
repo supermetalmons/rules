@@ -11,9 +11,11 @@ it("undoes, replays and rewinds recorded games across turn and winner boundaries
   for (const { number, gameVariant, turns } of recordedGames()) {
     const game = new Game({ variant: gameVariant });
     const fens = [game.toFen()];
+    const snapshots: (readonly string[])[] = [];
     for (const turn of turns) {
       for (const [step, input] of turn.entries()) {
         const label = `game ${number}, ply ${fens.length}`;
+        snapshots.push(game.takebackFens);
         const result = game.playFen(input);
         assert.equal(result.kind, "complete", label);
         const after = game.toFen();
@@ -35,9 +37,15 @@ it("undoes, replays and rewinds recorded games across turn and winner boundaries
     );
     let current = game;
     for (let i = fens.length - 2; i >= 0; i--) {
-      const previous = current.previousTurn([]);
+      const saved = snapshots[i];
+      assert(saved);
+      const withoutSnapshots = current.previousTurn([]);
+      assert.equal(withoutSnapshots?.toFen(), fens[i]);
+      assert.deepEqual(withoutSnapshots?.takebackFens, []);
+      const previous = current.previousTurn(saved);
       assert(previous);
       assert.equal(previous.toFen(), fens[i]);
+      assert.deepEqual(previous.takebackFens, saved);
       assert(previous.historyVerified);
       current = previous;
       rewinds++;

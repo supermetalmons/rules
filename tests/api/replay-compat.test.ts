@@ -269,6 +269,62 @@ describe("Game history", () => {
     expect(game.toFen()).toBe(original);
   });
 
+  it("rejects a takeback prefix from a different route to the same position", () => {
+    const game = new Game();
+    const alternate = new Game();
+    const first = "l10,3;l9,2";
+    const second = "l10,4;l9,3";
+    for (const move of [first, second])
+      expect(game.playFen(move).kind).toBe("complete");
+    for (const move of [second, first])
+      expect(alternate.playFen(move).kind).toBe("complete");
+    expect(game.toFen()).toBe(alternate.toFen());
+    const prefix = game.takebackFens;
+    expect(game.playFen("l10,5;l9,4").kind).toBe("complete");
+    const before = game.trackingEntries;
+    expect(game.previousTurn(alternate.takebackFens)).toBeUndefined();
+    expect(
+      game.previousTurn([...prefix.slice(0, 1), ...prefix.slice(2)]),
+    ).toBeUndefined();
+    expect(game.previousTurn([game.toFen(), ...prefix])).toBeUndefined();
+    expect(game.trackingEntries).toEqual(before);
+
+    const valid = game.previousTurn(prefix.slice(1));
+    if (!valid) throw new Error("a matching suffix must restore");
+    expect(valid.historyVerified).toBe(true);
+    expect(valid.takeback().kind).toBe("complete");
+    expect(valid.toFen()).toBe(valid.trackingEntries.at(-1)?.fen);
+    expect(valid.canTakeback(valid.activeColor)).toBe(false);
+  });
+
+  it("does not let a takeback cross the turn boundary even with matching history", () => {
+    const game = new Game();
+    for (const move of WHITE_TURN) expect(game.playFen(move).kind).toBe("complete");
+    const blackStart = game.toFen();
+    const whiteEnd = game.trackingEntries.at(-2)?.fen;
+    if (!whiteEnd) throw new Error("missing final White position");
+    expect(game.playFen(BLACK_TURN[0]).kind).toBe("complete");
+    expect(game.previousTurn([whiteEnd, blackStart])).toBeUndefined();
+    expect(game.previousTurn([blackStart])?.toFen()).toBe(blackStart);
+  });
+
+  it("preserves unverified same-turn snapshots that predate a loaded position", () => {
+    const game = new Game();
+    const start = game.toFen();
+    expect(game.playFen(WHITE_TURN[0]).kind).toBe("complete");
+    const loaded = Game.fromFen(game.toFen());
+    if (!loaded) throw new Error("position must load");
+    expect(loaded.playFen(WHITE_TURN[1]).kind).toBe("complete");
+    const branch = loaded.previousTurn(game.takebackFens);
+    if (!branch) throw new Error("saved snapshots must restore");
+    expect(branch.historyVerified).toBe(false);
+    expect(branch.takeback().kind).toBe("complete");
+    expect(branch.toFen()).toBe(start);
+    expect(branch.playFen("l10,3;l9,2").kind).toBe("complete");
+    expect(branch.previousTurn([])?.toFen()).toBe(start);
+    expect(branch.historyVerified).toBe(false);
+  });
+
   it("restores the first move from an empty pre-move takeback snapshot", () => {
     const game = new Game();
     const initialFen = game.toFen();

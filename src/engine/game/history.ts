@@ -147,12 +147,30 @@ export class GameHistory {
     return { fen: previous.value.fen, history };
   }
 
+  public restoreTakebacks(fens: readonly string[]): boolean {
+    let entry = this.#tracking;
+    for (let i = fens.length - 1; i >= 0; i--) {
+      if (!entry) {
+        // A game loaded from FEN may have saved snapshots before its first entry.
+        if (this.#movesVerified) return false;
+        break;
+      }
+      if (entry.value.fen !== fens[i]) return false;
+      entry = entry.previous;
+    }
+    this.replace({ takebackFens: fens });
+    return true;
+  }
+
   public beginEventApplication(snapshotFen: () => string, color: Color): void {
-    if (!this.#takebackTrackingEnabled || this.#takebacks) return;
-    const fen = snapshotFen();
-    this.#takebacks = push(undefined, fen);
+    if (!this.#takebackTrackingEnabled) return;
+    this.#takebacks ??= push(undefined, snapshotFen());
     if (this.#verboseTrackingEnabled && !this.#tracking) {
-      this.#tracking = push(undefined, { fen, color, events: [] });
+      this.#tracking = push(undefined, {
+        fen: this.#takebacks.value,
+        color,
+        events: [],
+      });
     }
   }
 

@@ -132,11 +132,16 @@ export class MonsGame {
     for (const fen of prefix) {
       if (typeof fen !== "string") return undefined;
       const state = parseGameFen(fen);
-      if (state?.board.variant !== restored.variant() || gameFen(state) !== fen) {
+      if (
+        state?.board.variant !== restored.variant() ||
+        state.turnNumber !== restored.turnNumber ||
+        state.activeColor !== restored.activeColor ||
+        gameFen(state) !== fen
+      ) {
         return undefined;
       }
     }
-    previous.history.replace({ takebackFens: prefix });
+    if (!previous.history.restoreTakebacks(prefix)) return undefined;
     restored.#history = previous.history;
     return restored;
   }
