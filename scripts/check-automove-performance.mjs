@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { parseArgs } from "node:util";
 
-import { snapshot, starts } from "./automove-comparison.mjs";
+import { snapshot, starts, timingStats } from "./automove-comparison.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -47,13 +47,6 @@ function measure(Game, fen, mode) {
   return { elapsed, inputFen, events, after: game.toFen() };
 }
 
-function stats(samples) {
-  const sorted = samples.toSorted((a, b) => a - b);
-  const mean = samples.reduce((sum, x) => sum + x, 0) / samples.length;
-  const quantile = (p) => sorted[Math.ceil(sorted.length * p) - 1];
-  return { mean, median: quantile(0.5), p95: quantile(0.95), max: sorted.at(-1) };
-}
-
 const settings = {
   baselineHash: reference.hash,
   candidateHash: challenger.hash,
@@ -83,8 +76,8 @@ for (const mode of ["fast", "normal", "pro"]) {
     after.push(first ? b.elapsed : a.elapsed);
     if (a.inputFen !== b.inputFen) changed.push(index);
   }
-  const baseline = stats(before);
-  const candidate = stats(after);
+  const baseline = timingStats(before);
+  const candidate = timingStats(after);
   const ratio = candidate.mean / baseline.mean;
   console.log(
     JSON.stringify({ ...settings, mode, baseline, candidate, ratio, changed }),

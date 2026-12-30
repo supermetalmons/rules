@@ -6,6 +6,19 @@ import { dirname, join } from "node:path";
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const dataUrl = (bytes) => `data:text/javascript;base64,${bytes.toString("base64")}`;
 
+export function timingStats(samples) {
+  const sorted = samples.toSorted((a, b) => a - b);
+  const n = sorted.length;
+  assert(n > 0, "At least one timing sample is required");
+  const middle = Math.floor(n / 2);
+  return {
+    mean: samples.reduce((sum, value) => sum + value, 0) / n,
+    median: n % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2,
+    p95: sorted[Math.ceil(n * 0.95) - 1],
+    max: sorted[n - 1],
+  };
+}
+
 export function snapshot(file) {
   let bytes = readFileSync(file);
   const source = bytes.toString("utf8");
