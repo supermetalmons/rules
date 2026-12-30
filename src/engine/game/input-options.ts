@@ -30,6 +30,7 @@ import {
   canPlayerUseAction,
   regularManaMoveDestinationAllowed,
   regularSquareForMovement,
+  spiritDestinationAllowed,
 } from "../rules/legality.js";
 import type { RulesState } from "../rules/state.js";
 
@@ -38,6 +39,8 @@ type MonItem = Extract<Item, { mon: Mon }>;
 function monDestinationAllowed(board: Board, mover: MonItem, to: Location): boolean {
   const item = board.get(to);
   if (item && itemMon(item)) return false;
+  if (item?.kind === "consumable" && item.consumable !== Consumable.BombOrPotion)
+    return false;
   const square = board.squareAt(to);
   if (mover.kind === "mon-with-consumable") {
     return item ? item.kind === "consumable" : regularSquareForMovement(square);
@@ -86,6 +89,8 @@ function attackOptions(
     const item = board.get(at);
     const target = item && itemMon(item);
     if (!target || target.color === mon.color || isMonFainted(target)) return false;
+    if (item.kind === "mon-with-consumable" && item.consumable !== Consumable.Bomb)
+      return false;
     if (isLocationGuardedByAngelLocation(guard, at)) return false;
     if (!demon) return true;
     const between = locationBetween(from, at);
@@ -159,7 +164,13 @@ export function generateSecondInputOptions(
           specific,
           (at) => {
             const target = board.get(at);
-            return target !== undefined && isSpiritTargetAllowed(target);
+            if (!target || !isSpiritTargetAllowed(target)) return false;
+            return (
+              specific !== undefined ||
+              nearbyLocations(at).some((to) =>
+                spiritDestinationAllowed(board, target, to),
+              )
+            );
           },
         ),
       );

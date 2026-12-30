@@ -3,7 +3,6 @@ import type { Board } from "../board/storage.js";
 import {
   Consumable,
   Modifier,
-  MonKind,
   NextInputKind,
   itemConsumable,
   itemMana,
@@ -14,7 +13,7 @@ import {
 } from "../model/domain.js";
 import {
   regularSquareForMovement,
-  spiritDestinationItemAllowed,
+  spiritDestinationAllowed,
 } from "../rules/legality.js";
 import { nextInput, nextInputsFromLocations } from "./input-support.js";
 
@@ -172,36 +171,11 @@ function attack(board: Board, action: Attack): SecondStage {
 function spiritDestinations(board: Board, from: Location): SecondStage {
   const item = board.get(from);
   if (!item) return { kind: "invalid-input" };
-  const mon = itemMon(item);
-  const mana = itemMana(item);
   const options = nextInputsFromLocations(
     nearbyLocations(from),
     NextInputKind.SpiritTargetMove,
     undefined,
-    (at) => {
-      const destination = board.get(at);
-      if (!spiritDestinationItemAllowed(item, destination)) return false;
-      const square = board.squareAt(at);
-      switch (square.kind) {
-        case "supermana-base":
-          return (
-            mana?.kind === "supermana" ||
-            (mon?.kind === MonKind.Drainer &&
-              ((!mana && !destination) ||
-                (destination?.kind === "mana" &&
-                  destination.mana.kind === "supermana")))
-          );
-        case "mon-base":
-          return (
-            mon?.kind === square.monKind &&
-            mon.color === square.color &&
-            !mana &&
-            itemConsumable(item) === undefined
-          );
-        default:
-          return true;
-      }
-    },
+    (at) => spiritDestinationAllowed(board, item, at),
   );
   return options.length
     ? { kind: "pending", events: [], options }

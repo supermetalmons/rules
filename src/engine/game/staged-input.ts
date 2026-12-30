@@ -1,16 +1,12 @@
 import { BOARD_CELLS, locationIndex, type Location } from "../board/geometry.js";
 import {
-  NextInputKind,
   inputEquals,
   type Input,
   type NextInput,
   type Output,
 } from "../model/domain.js";
 import { canApplyRulesEvents } from "../rules/event-reducer.js";
-import {
-  canPlayerMoveMana,
-  shouldSuggestRegularManaStarts,
-} from "../rules/legality.js";
+import { shouldSuggestRegularManaStarts } from "../rules/legality.js";
 import type { RulesState } from "../rules/state.js";
 import {
   compilePickup,
@@ -42,7 +38,12 @@ export class InputResolver {
   }
 
   public resolve(input: readonly Input[], intent: InputIntent): Output {
-    if (input.length !== 0) return this.#staged(input, intent);
+    if (input.length !== 0) {
+      for (let i = 0; i < input.length; i++) {
+        if (!(i in input)) return { kind: "invalid-input" };
+      }
+      return this.#staged(input, intent);
+    }
     const cached = this.#cache.getStartSuggestion();
     if (cached) return cached;
     const result = this.#starts();
@@ -53,43 +54,13 @@ export class InputResolver {
   #starts(): Output {
     const { board, activeColor } = this.#state;
     const locations: Location[] = [];
-    let hasOpenStep = false;
-    for (const location of board.allMonsLocations(activeColor)) {
+    const addStart = (location: Location) => {
       const result = this.#staged([{ kind: "location", location }], "hint");
-      if (result.kind !== "next-input-options") continue;
-      locations.push(location);
-      const first = result.nextInputs[0];
-      if (
-        !hasOpenStep &&
-        first?.kind === NextInputKind.MonMove &&
-        first.input.kind === "location" &&
-        !board.get(first.input.location)
-      ) {
-        hasOpenStep = true;
-      }
-    }
-
-    if (canPlayerMoveMana(this.#state)) {
-      const offerMana = shouldSuggestRegularManaStarts(
-        this.#state,
-        locations.length > 0,
-        "preview",
-      );
-      if (
-        !offerMana &&
-        !hasOpenStep &&
-        !locations.some((location) =>
-          this.#hasCompletion([{ kind: "location", location }]),
-        )
-      ) {
-        locations.length = 0;
-      }
-      if (offerMana || !locations.length) {
-        for (const location of board.allFreeRegularManaLocations(activeColor)) {
-          const result = this.#staged([{ kind: "location", location }], "hint");
-          if (result.kind === "next-input-options") locations.push(location);
-        }
-      }
+      if (result.kind === "next-input-options") locations.push(location);
+    };
+    for (const at of board.allMonsLocations(activeColor)) addStart(at);
+    if (shouldSuggestRegularManaStarts(this.#state, locations.length > 0, "preview")) {
+      for (const at of board.allFreeRegularManaLocations(activeColor)) addStart(at);
     }
     return locations.length
       ? { kind: "locations-to-start-from", locations }

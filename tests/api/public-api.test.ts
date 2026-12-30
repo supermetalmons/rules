@@ -57,6 +57,12 @@ describe("public API", () => {
       ],
     });
     expect(RulesGame.fromFen(fen)?.preview([])).toEqual(starts);
+    expect(
+      game.preview([{ kind: "position", position: { row: 2, column: 6 } }]),
+    ).toEqual({
+      kind: "invalid",
+      inputFen: "l2,6",
+    });
     expect(game.playFen("l2,6;l0,6").kind).toBe("invalid");
     for (const mode of ["fast", "normal", "pro"] as const) {
       const suggestion = game.suggestMove(mode);
@@ -266,6 +272,36 @@ describe("public API", () => {
       inputFen: "l10,3;l9,2;l10,4;l9,3;z",
     });
     expect(game.toFen()).toBe(initialFen);
+  });
+
+  it("rejects missing inputs instead of playing a shorter prefix", () => {
+    for (const Client of [Game, RulesGame]) {
+      const game = new Client();
+      const initialFen = game.toFen();
+      const move: Input[] = [
+        { kind: "position", position: { row: 10, column: 3 } },
+        { kind: "position", position: { row: 9, column: 2 } },
+      ];
+      const missingSecond = move.slice(0, 1);
+      missingSecond.length = 2;
+      const missingThird = move.slice();
+      missingThird.length = 3;
+      const gap = move.slice();
+      gap[3] = { kind: "takeback" };
+      for (const [inputs, inputFen] of [
+        [missingSecond, "l10,3;"],
+        [missingThird, "l10,3;l9,2;"],
+        [gap, "l10,3;l9,2;;z"],
+      ] as const) {
+        const expected = { kind: "invalid", inputFen };
+        expect(game.preview(inputs)).toEqual(expected);
+        expect(game.play(inputs)).toEqual(expected);
+        expect(game.playFen(inputFen)).toEqual(expected);
+        expect(game.toFen()).toBe(initialFen);
+        expect(game.trackingEntries).toEqual([]);
+        expect(game.takebackFens).toEqual([]);
+      }
+    }
   });
 
   it("round-trips canonical FEN and exposes semantic snapshots", () => {

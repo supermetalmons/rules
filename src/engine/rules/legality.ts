@@ -10,6 +10,7 @@ import {
   MonKind,
   isMonFainted,
   itemMon,
+  itemMana,
   type Color as ColorValue,
   type Item,
   type Square,
@@ -75,7 +76,7 @@ export function canPlayerUseAction(state: RulesState): boolean {
   );
 }
 
-export function spiritDestinationItemAllowed(
+function spiritDestinationItemAllowed(
   targetItem: Item,
   destinationItem: Item | undefined,
 ): boolean {
@@ -95,7 +96,11 @@ export function spiritDestinationItemAllowed(
         targetItem.consumable === Consumable.BombOrPotion
       );
     case "mana":
-      return targetMon?.kind === MonKind.Drainer && !isMonFainted(targetMon);
+      return (
+        targetItem.kind !== "mon-with-consumable" &&
+        targetMon?.kind === MonKind.Drainer &&
+        !isMonFainted(targetMon)
+      );
     case "mon-with-mana":
     case "mon-with-consumable":
       return (
@@ -107,6 +112,35 @@ export function spiritDestinationItemAllowed(
         destinationItem.consumable === Consumable.BombOrPotion &&
         targetMon !== undefined
       );
+  }
+}
+
+export function spiritDestinationAllowed(
+  board: Board,
+  item: Item,
+  at: Location,
+): boolean {
+  const destination = board.get(at);
+  if (!spiritDestinationItemAllowed(item, destination)) return false;
+  const square = board.squareAt(at);
+  switch (square.kind) {
+    case "supermana-base": {
+      const mana = itemMana(item);
+      return (
+        mana?.kind === "supermana" ||
+        (itemMon(item)?.kind === MonKind.Drainer &&
+          ((!mana && !destination) ||
+            (destination?.kind === "mana" && destination.mana.kind === "supermana")))
+      );
+    }
+    case "mon-base":
+      return (
+        item.kind === "mon" &&
+        item.mon.kind === square.monKind &&
+        item.mon.color === square.color
+      );
+    default:
+      return true;
   }
 }
 

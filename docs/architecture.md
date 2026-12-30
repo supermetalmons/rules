@@ -56,8 +56,12 @@ either rejects the input, requests another choice with any events already
 compiled, or completes the move. Only a Demon stepping onto a fixed Bomb
 or Potion can explicitly ignore its step and keep the attack. Attack
 aftermath, pickups, mana exchanges and scoring have one compiler each.
+Missing elements in a typed input array invalidate the entire move, including
+when the elements before the gap would otherwise form a complete move.
 
 Empty and single-input previews use the live engine's read-only queries.
+Options exclude Spirit targets without a legal landing and pickups or
+attacks that the event compiler would reject.
 A takeback preview validates the previous FEN without copying or changing
 history. Multi-input previews apply events on an isolated game so they include
 turn changes, scoring and other resulting events. The results are detached
@@ -719,7 +723,10 @@ The packed-transition test applies every generated move at each recorded
 position both to the packed board and to an independent rules-engine fork.
 It compares the resulting cells, scores, counters, winner, derived indices
 and incremental hash. Move generation is selective, so separate fallback
-tests cover legal inputs outside that selection.
+tests cover legal inputs outside that selection. At the same positions,
+the input-prefix test follows every choice offered by preview through
+to a complete move. It also checks the legal mana moves outside the
+suggested starting locations.
 
 After building, run
 `node scripts/check-automove-performance.mjs --baseline path/to/mons-rules.js`

@@ -46,7 +46,6 @@ export function deterministicLegalFallback(game: MonsGame): Suggestion | undefin
   const mons = board.allMonsLocations(activeColor);
   if (!canPlayerMoveMana(simulation)) return tryStarts(mons);
   const mana = board.allFreeRegularManaLocations(activeColor);
-  // Start hints determine priority only. A suggested Spirit target can have no landing.
   if (shouldSuggestRegularManaStarts(simulation, mons.length > 0, "automove"))
     return tryStarts([...mons, ...mana]);
   return tryStarts(mons) ?? tryStarts(mana);

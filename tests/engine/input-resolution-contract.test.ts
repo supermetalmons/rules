@@ -11,6 +11,7 @@ import {
   createMon,
   manaItem,
   monItem,
+  monWithConsumableItem,
   monWithManaItem,
   regularMana,
   type Input,
@@ -138,6 +139,51 @@ describe("MonsGame input-resolution contract", () => {
         },
         { kind: "pickup-potion", by: actorItem, at: destination },
       ],
+    });
+  });
+
+  it("does not offer fixed pickups, invalid attacks or a mana landing for a bomb carrier", () => {
+    const start = location(5, 3);
+    const target = location(3, 3);
+    const mana = location(3, 4);
+    const token = location(5, 2);
+    const game = gameAtTurnTwo([
+      [start, monItem(createMon(MonKind.Spirit, Color.White, 0))],
+      [
+        target,
+        monWithConsumableItem(
+          createMon(MonKind.Drainer, Color.Black, 0),
+          Consumable.Bomb,
+        ),
+      ],
+      [mana, manaItem(regularMana(Color.Black))],
+      [token, consumableItem(Consumable.Potion)],
+      [location(7, 6), monItem(createMon(MonKind.Mystic, Color.White, 0))],
+      [
+        location(9, 8),
+        monWithConsumableItem(
+          createMon(MonKind.Demon, Color.Black, 0),
+          Consumable.Potion,
+        ),
+      ],
+    ]);
+    const choices = (...locations: Location[]) => {
+      const result = game.processInput(
+        locations.map((location) => ({ kind: "location", location })),
+        "inspect",
+      );
+      if (result.kind !== "next-input-options")
+        throw new Error("Expected alternatives");
+      return result.nextInputs.map((option) => option.input);
+    };
+    expect(choices(start)).not.toContainEqual({ kind: "location", location: token });
+    expect(choices(start, target)).not.toContainEqual({
+      kind: "location",
+      location: mana,
+    });
+    expect(choices(location(7, 6))).not.toContainEqual({
+      kind: "location",
+      location: location(9, 8),
     });
   });
 
