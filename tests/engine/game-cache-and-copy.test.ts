@@ -498,6 +498,9 @@ describe("input value equality", () => {
     const prefix = Array.from({ length: MAX_INPUTS_PER_MOVE }, () => largest);
     expect(Number.isSafeInteger(inputChainKey(prefix))).toBe(true);
     expect(inputChainKey(prefix.slice(1))).toBeLessThan(inputChainKey(prefix));
+    expect(inputChainKey([{ kind: "takeback" }, largest])).not.toBe(
+      inputChainKey([largest]),
+    );
   });
 
   it("compares discriminants and payload values directly", () => {
@@ -530,6 +533,28 @@ describe("input value equality", () => {
 });
 
 describe("MonsGame serialized state copying", () => {
+  it("adopts only a verified replay with tracking at the same position", () => {
+    const replay = new MonsGame(true);
+    const move = [
+      { kind: "location", location: location(10, 3) },
+      { kind: "location", location: location(9, 2) },
+    ] as const;
+    const loaded = MonsGame.fromFen(replay.fen(), true);
+    if (!loaded) throw new Error("initial position must load");
+    expect(loaded.adoptVerifiedHistory(loaded.copy())).toBe(false);
+    expect(loaded.adoptVerifiedHistory(replay.fork())).toBe(false);
+    expect(replay.processInput(move).kind).toBe("events");
+    expect(loaded.adoptVerifiedHistory(replay)).toBe(false);
+    expect(loaded.isMovesVerified).toBe(false);
+    expect(loaded.verboseTrackingEntities).toEqual([]);
+    expect(loaded.processInput(move).kind).toBe("events");
+    expect(loaded.adoptVerifiedHistory(replay)).toBe(true);
+    expect(loaded.isMovesVerified).toBe(true);
+    expect(loaded.processInput([{ kind: "takeback" }]).kind).toBe("events");
+    expect(replay.canTakeback(Color.White)).toBe(true);
+    expect(replay.verboseTrackingEntities).toHaveLength(2);
+  });
+
   it("keeps board, tracking, and history ownership explicit across copies", () => {
     const initial = new MonsGame(false, GameVariant.OffsetArcManaRows);
     const removedAt = location(0, 3);
@@ -547,8 +572,8 @@ describe("MonsGame serialized state copying", () => {
         blackScore: 2,
         activeColor: Color.Black,
         actionsUsedCount: 1,
-        manaMovesCount: 1,
-        monsMovesCount: 4,
+        manaMovesCount: 0,
+        monsMovesCount: 3,
         whitePotionsCount: 2,
         blackPotionsCount: 3,
         turnNumber: 8,
@@ -558,24 +583,12 @@ describe("MonsGame serialized state copying", () => {
     if (source === undefined) {
       throw new Error("custom state must produce a valid game");
     }
-    source.replaceHistory({
-      takebackFens: ["before", source.fen()],
-      movesVerified: true,
-      trackingEntries: [
-        {
-          fen: source.fen(),
-          color: source.activeColor,
-          events: [
-            {
-              kind: "mana-move",
-              mana: regularMana(Color.Black),
-              from: location(3, 4),
-              to: location(4, 4),
-            },
-          ],
-        },
-      ],
-    });
+    expect(
+      source.processInput([
+        { kind: "location", location: location(0, 4) },
+        { kind: "location", location: location(1, 3) },
+      ]).kind,
+    ).toBe("events");
     expect(source.canTakeback(source.activeColor)).toBe(true);
     const sourceFen = source.fen();
     const sourceTakebackFens = source.takebackFens;
@@ -592,7 +605,7 @@ describe("MonsGame serialized state copying", () => {
     expect(copy.fen()).toBe(source.fen());
     expect(copy.variant()).toBe(source.variant());
     expect(copy.withVerboseTracking).toBe(true);
-    expect(copy.isMovesVerified).toBe(true);
+    expect(copy.isMovesVerified).toBe(false);
     expect(copy.takebackFens).toEqual(source.takebackFens);
     expect(copy.takebackFens).not.toBe(source.takebackFens);
     expect(copy.verboseTrackingEntities).toEqual(source.verboseTrackingEntities);

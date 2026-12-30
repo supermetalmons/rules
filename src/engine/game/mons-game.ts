@@ -18,11 +18,7 @@ import {
 import { gameFen, parseGameFen, type GameFenState } from "../codec/game-board.js";
 import { applyRulesEvents, canApplyRulesEvents } from "../rules/event-reducer.js";
 import type { MutableRulesState } from "../rules/state.js";
-import {
-  GameHistory,
-  type HistoryReplacement,
-  type VerboseTrackingEntity,
-} from "./history.js";
+import { GameHistory, type VerboseTrackingEntity } from "./history.js";
 import {
   currentPlayerPotions,
   isFirstTurnState,
@@ -113,12 +109,15 @@ export class MonsGame {
     return this.#history.trackingEntries;
   }
 
-  public replaceHistory(replacement: HistoryReplacement): void {
-    this.#history.replace(replacement);
-  }
-
-  public copyHistoryFrom(other: MonsGame): void {
-    this.#history = other.#history.copy();
+  public adoptVerifiedHistory(replay: MonsGame): boolean {
+    if (
+      !replay.isMovesVerified ||
+      !replay.withVerboseTracking ||
+      replay.fen() !== this.fen()
+    )
+      return false;
+    this.#history = replay.#history.copy();
+    return true;
   }
 
   public previousTurn(takebackFens: readonly string[]): MonsGame | undefined {

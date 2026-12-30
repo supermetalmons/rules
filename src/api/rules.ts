@@ -194,12 +194,9 @@ export class Game {
   public verifyHistory(history: MoveHistory): boolean {
     const verification = new MonsGame(true, this.#engine.variant());
     const replay = replayInterleavedMoves(verification, history.white, history.black);
-    if (replay.status !== "complete" || verification.fen() !== this.#engine.fen()) {
-      return false;
-    }
-
-    this.#engine.copyHistoryFrom(verification);
-    return true;
+    return (
+      replay.status === "complete" && this.#engine.adoptVerifiedHistory(verification)
+    );
   }
 
   public isLaterThan(other: Game): boolean {

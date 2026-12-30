@@ -41,6 +41,18 @@ function stateSnapshot(game: MonsGame): {
   };
 }
 
+function record(history: GameHistory, fen: string, events: Event[] = []) {
+  const entry = { fen, color: Color.White, events };
+  history.completeEventApplication({
+    snapshotFen: () => fen,
+    color: entry.color,
+    events,
+    turnAdvanced: false,
+    winner: undefined,
+  });
+  return entry;
+}
+
 function bombExplosion(
   i: number,
   j: number,
@@ -141,20 +153,8 @@ describe("game history", () => {
 
   it("prepares a rewound history without mutating the source", () => {
     const history = new GameHistory(true);
-    const firstTracking = {
-      fen: "first",
-      color: Color.White,
-      events: [] as readonly Event[],
-    };
-    const secondTracking = {
-      fen: "second",
-      color: Color.White,
-      events: [] as readonly Event[],
-    };
-    history.replace({
-      takebackFens: ["first", "second"],
-      trackingEntries: [firstTracking, secondTracking],
-    });
+    const firstTracking = record(history, "first");
+    const secondTracking = record(history, "second");
 
     const prepared = history.prepareTakeback(Color.White, Color.White);
 
@@ -167,14 +167,10 @@ describe("game history", () => {
     expect(history.prepareTakeback(Color.White, Color.Black)).toBeUndefined();
   });
 
-  it("detaches replacement inputs, getter snapshots, and copied histories", () => {
+  it("detaches event inputs, getter snapshots, and copied histories", () => {
     const history = new GameHistory(true);
     const incomingEvent = bombExplosion(4, 3);
-    const incomingEntry = {
-      fen: "after",
-      color: Color.White,
-      events: [incomingEvent],
-    };
+    const incomingEntry = record(history, "after", [incomingEvent]);
     const expected = [
       {
         fen: "after",
@@ -183,10 +179,9 @@ describe("game history", () => {
       },
     ];
 
-    history.replace({ trackingEntries: [incomingEntry] });
     expect(Reflect.set(incomingEvent.at, "i", 99)).toBe(true);
     expect(Reflect.set(incomingEvent, "at", { i: 99, j: 99 })).toBe(true);
-    expect(Reflect.set(incomingEntry, "events", [])).toBe(true);
+    incomingEntry.events.length = 0;
     expect(history.trackingEntries).toEqual(expected);
 
     const firstSnapshot = history.trackingEntries;
@@ -216,20 +211,8 @@ describe("game history", () => {
 
   it("keeps rewound branches independent of exported snapshots and later writes", () => {
     const history = new GameHistory(true);
-    const firstTracking = {
-      fen: "first",
-      color: Color.White,
-      events: [bombExplosion(2, 3)],
-    };
-    const secondTracking = {
-      fen: "second",
-      color: Color.White,
-      events: [bombExplosion(3, 4)],
-    };
-    history.replace({
-      takebackFens: ["first", "second"],
-      trackingEntries: [firstTracking, secondTracking],
-    });
+    record(history, "first", [bombExplosion(2, 3)]);
+    record(history, "second", [bombExplosion(3, 4)]);
     const expectedSourceTracking = [
       {
         fen: "first",
@@ -261,7 +244,7 @@ describe("game history", () => {
         events: [bombExplosion(2, 3)],
       },
     ];
-    prepared.replace({ takebackFens: ["other"], trackingEntries: [] });
+    record(prepared, "other");
     history.resetForLoadedFen();
 
     expect(committed.takebackFens).toEqual(["first"]);
@@ -369,13 +352,14 @@ describe("failed engine input application", () => {
     });
     expect(stateSnapshot(game)).toEqual(beforeMove);
 
-    game.replaceHistory({
-      takebackFens: ["not-a-fen", game.fen()],
-      trackingEntries: [
-        { fen: "not-a-fen", color: Color.White, events: [] },
-        { fen: game.fen(), color: Color.White, events: [] },
-      ],
-    });
+    const encode = vi.spyOn(game, "fen").mockReturnValueOnce("not-a-fen");
+    const move = [
+      invalidMove[0],
+      { kind: "location", location: { i: 9, j: 2 } },
+    ] as const;
+    expect(game.processInput(move).kind).toBe("events");
+    encode.mockRestore();
+    expect(game.takebackFens).toEqual(["not-a-fen", game.fen()]);
     const beforeTakeback = stateSnapshot(game);
 
     expect(game.processInput([{ kind: "takeback" }], "inspect")).toEqual({

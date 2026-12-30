@@ -14,12 +14,6 @@ type CompletedEventApplication = {
   readonly winner: Color | undefined;
 };
 
-export type HistoryReplacement = {
-  readonly takebackFens?: readonly string[];
-  readonly trackingEntries?: readonly VerboseTrackingEntity[];
-  readonly movesVerified?: boolean;
-};
-
 type Cursor<T> = {
   readonly value: T;
   readonly previous: Cursor<T> | undefined;
@@ -99,21 +93,6 @@ export class GameHistory {
     this.#movesVerified = false;
   }
 
-  public replace(replacement: HistoryReplacement): void {
-    if (replacement.takebackFens !== undefined) {
-      this.#takebacks = undefined;
-      for (const fen of replacement.takebackFens)
-        this.#takebacks = push(this.#takebacks, fen);
-    }
-    if (replacement.trackingEntries !== undefined) {
-      this.#tracking = undefined;
-      for (const entry of replacement.trackingEntries)
-        this.#tracking = push(this.#tracking, copyEntry(entry));
-    }
-    if (replacement.movesVerified !== undefined)
-      this.#movesVerified = replacement.movesVerified;
-  }
-
   public canTakeback(activeColor: Color, requestedColor: Color): boolean {
     return (
       this.#takebackTrackingEnabled &&
@@ -158,7 +137,8 @@ export class GameHistory {
       if (entry.value.fen !== fens[i]) return false;
       entry = entry.previous;
     }
-    this.replace({ takebackFens: fens });
+    this.#takebacks = undefined;
+    for (const fen of fens) this.#takebacks = push(this.#takebacks, fen);
     return true;
   }
 
